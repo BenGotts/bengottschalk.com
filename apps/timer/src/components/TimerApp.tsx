@@ -457,9 +457,10 @@ export default function TimerApp({ authEnabled }: { authEnabled: boolean }) {
             )}
           </section>}
 
-          {/* During inspection or a solve: a way out of an accidental start without saving anything (Escape does the same).
-              It sits at the top, over the faded scramble, away from where thumbs land to stop the timer. */}
-          {usesTimer && (phase === "inspecting" || phase === "running") && (
+          {/* During inspection: a way out of an accidental start without saving anything (Escape does the same).
+              It sits at the top, over the faded scramble, away from where thumbs land to stop the timer. Once the solve
+              is running it goes away, so the screen shows only the time and any touch or key stops the solve. */}
+          {usesTimer && phase === "inspecting" && (
             <button
               type="button"
               data-timer-cancel
