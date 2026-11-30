@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { solveValue, type Solve } from "@bengottschalk/timer-core/solve";
 import { sessionSummary } from "@bengottschalk/timer-core/summary";
-import { formatDelta, formatMean, formatPoints, formatSolve, formatSolveParts, formatSolveWithPoints, multiPointsText } from "./format";
+import { formatDelta, formatDuration, formatMean, formatPoints, formatSolve, formatSolveParts, formatSolveWithPoints, multiPointsText } from "./format";
 import { sessionClipboardText } from "./sessionText";
 
 const multi = (solved: number, attempted: number, timeMs: number, changes: Partial<Solve> = {}): Solve => ({
@@ -99,5 +99,16 @@ describe("deltas", () => {
     expect(formatDelta({ amount: -3, unit: "moves", direction: "better" }, "hundredths")).toBe("\u22123");
     expect(formatDelta({ amount: 1, unit: "points", direction: "better" }, "hundredths")).toBe("+1 pt");
     expect(formatDelta({ amount: -2, unit: "points", direction: "worse" }, "hundredths")).toBe("\u22122 pts");
+  });
+});
+
+describe("formatDuration", () => {
+  it("reads as seconds, minutes and seconds, or hours and minutes", () => {
+    expect(formatDuration(0)).toBe("0s");
+    expect(formatDuration(44_600)).toBe("45s");
+    expect(formatDuration(725_000)).toBe("12m 05s");
+    expect(formatDuration(3_599_400)).toBe("59m 59s");
+    expect(formatDuration(138_000_000)).toBe("38h 20m");
+    expect(formatDuration(3_600_000 * 1234)).toBe("1,234h 00m");
   });
 });

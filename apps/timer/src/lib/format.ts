@@ -88,6 +88,17 @@ const dateOnly = new Intl.DateTimeFormat(undefined, { dateStyle: "medium" });
 
 export const formatDateTime = (ms: number) => dateTime.format(ms);
 
+/** Time spent, to the nearest unit worth reading: `45s`, `12m 05s`, `38h 20m`. */
+const pad2 = (n: number) => String(n).padStart(2, "0");
+
+export function formatDuration(ms: number): string {
+  const seconds = Math.round(Math.max(0, ms) / 1000);
+  if (seconds < 60) return `${seconds}s`;
+  if (seconds < 3600) return `${Math.floor(seconds / 60)}m ${pad2(seconds % 60)}s`;
+  const minutes = Math.round(seconds / 60);
+  return `${Math.floor(minutes / 60).toLocaleString("en-US")}h ${pad2(minutes % 60)}m`;
+}
+
 /** `"2026-11-23"` → a local date label. */
 export const formatDay = (day: string) => {
   const [y, m, d] = day.split("-").map(Number);

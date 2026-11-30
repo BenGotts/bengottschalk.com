@@ -19,6 +19,7 @@ import { generateMultiBlindScrambles } from "@/lib/scrambles";
 import { formatSolveParts } from "@/lib/format";
 import { useScramble } from "@/lib/useScramble";
 import { useTimer, type FinishedSolve } from "@/lib/useTimer";
+import { usePractice } from "@/lib/usePractice";
 import { useCompetitionResults } from "@/lib/wca/useCompetitionResults";
 import { CompetitionResultsContext } from "@/lib/wca/competitionResultsContext";
 import AverageDialog, { type AverageView } from "./AverageDialog";
@@ -164,6 +165,8 @@ export default function TimerApp({ authEnabled }: { authEnabled: boolean }) {
   // Which solves set a new best single or average (Multi-Blind: single only), and each against the one before.
   const pbs = useMemo(() => personalBests(viewSolves, event.format === "best" ? [] : rolling), [viewSolves, event.format, rolling]);
   const deltas = useMemo(() => solveDeltas(viewSolves, settings.precision === "thousandths" ? 1 : 10), [viewSolves, settings.precision]);
+  // Practice streaks and totals: the event's solves in every session (and every other event's, for "any event").
+  const practice = usePractice(activeEventId, allSolves);
   // Solve of the Day is only for the site owner's account (it feeds their Solve of the Day videos).
   const sotdEnabled = useSignedInWcaId() === OWNER_WCA_ID;
   const sotdMap = useMemo(() => sotdByEventDay(marks), [marks]);
@@ -500,7 +503,7 @@ export default function TimerApp({ authEnabled }: { authEnabled: boolean }) {
           {/* Wide screens: the scramble picture at the bottom right. Phones: the stats across the full width (wide screens have them in the sidebar). */}
           <div className="focus-fade flex shrink-0 flex-col gap-2 px-3 pb-3">
             {scrambleImage && <div className="hidden self-end lg:block">{enlargeButton("h-40 w-56")}</div>}
-            <ScreenStats eventId={activeEventId} format={event.format} stats={stats} specs={screenSpecs} solves={viewSolves} precision={settings.precision} onOpenAverage={openAverage} onOpenSolve={openSolveAt} />
+            <ScreenStats eventId={activeEventId} format={event.format} stats={stats} specs={screenSpecs} solves={viewSolves} precision={settings.precision} streak={practice.event} onOpenAverage={openAverage} onOpenSolve={openSolveAt} />
           </div>
         </main>
 
@@ -509,8 +512,9 @@ export default function TimerApp({ authEnabled }: { authEnabled: boolean }) {
           <div className={`lg:block ${shownView === "solves" || shownView === "stats" ? "" : "hidden"}`}>
             <SourceFilter value={sourceFilter} onChange={(next) => { forgetCelebration(); setSourceFilterState(next); }} wcaId={competitionResults.wcaId} />
           </div>
-          <div className={`lg:block ${shownView === "stats" ? "" : "hidden"}`}>
-            <StatsPanel eventId={activeEventId} format={event.format} stats={stats} solves={viewSolves} precision={settings.precision} onOpenAverage={openAverage} onOpenSolve={openSolveAt} />
+          {/* Scrolls on its own: the whole Stats screen on phones; on wide screens, once "More stats" would crowd out the solves. */}
+          <div className={`min-h-0 overflow-y-auto lg:block lg:max-h-[60%] lg:shrink-0 ${shownView === "stats" ? "" : "hidden"}`}>
+            <StatsPanel eventId={activeEventId} format={event.format} stats={stats} solves={viewSolves} values={values} practice={practice} precision={settings.precision} onOpenAverage={openAverage} onOpenSolve={openSolveAt} />
           </div>
           {/* Only worth tabs when there's Solve of the Day to switch to. */}
           <div role="tablist" className={`tabs tabs-box tabs-sm hidden ${sotdEnabled ? "lg:flex" : ""}`}>
