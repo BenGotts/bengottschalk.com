@@ -1,5 +1,7 @@
 "use client";
 
+import { memo } from "react";
+
 import { FaTrophy } from "react-icons/fa6";
 
 export type SourceFilterValue = "all" | "home" | "competition";
@@ -15,7 +17,7 @@ const OPTIONS: { value: SourceFilterValue; label: string }[] = [
  * shown when signed in with a WCA ID). Refreshing the WCA results is in the
  * account menu and Settings, next to cloud sync.
  */
-export default function SourceFilter({ value, onChange, wcaId }: { value: SourceFilterValue; onChange: (value: SourceFilterValue) => void; wcaId: string | null }) {
+function SourceFilter({ value, onChange, wcaId }: { value: SourceFilterValue; onChange: (value: SourceFilterValue) => void; wcaId: string | null }) {
   if (!wcaId) return null;
   return (
     <div>
@@ -36,3 +38,6 @@ export default function SourceFilter({ value, onChange, wcaId }: { value: Source
     </div>
   );
 }
+
+// Memoized: the timer screen re-renders on every timer phase change, and this needn't.
+export default memo(SourceFilter);

@@ -1,5 +1,7 @@
 "use client";
 
+import { memo } from "react";
+
 import type { AverageSpec, SessionStats } from "@bengottschalk/timer-core/stats";
 import type { EventFormat } from "@bengottschalk/timer-core/events";
 import { multiBlindStats } from "@bengottschalk/timer-core/multi";
@@ -25,7 +27,7 @@ function Value({ text, onClick }: { text: string; onClick: (() => void) | null }
   return onClick ? <button type="button" className="link-hover" onClick={onClick}>{text}</button> : <>{text}</>;
 }
 
-export default function StatsPanel({ eventId, format, stats, solves, precision, onOpenAverage, onOpenSolve }: Props) {
+function StatsPanel({ eventId, format, stats, solves, precision, onOpenAverage, onOpenSolve }: Props) {
   if (format === "best") return <MultiBlindPanel solves={solves} precision={precision} onOpenSolve={onOpenSolve} />;
   const { bestIndex } = stats;
   // Mean-of-3 events lead with mo3; the rest lead with ao5.
@@ -97,3 +99,6 @@ function MultiBlindPanel({ solves, precision, onOpenSolve }: { solves: Solve[]; 
     </div>
   );
 }
+
+// Memoized: the timer screen re-renders on every timer phase change, and this needn't.
+export default memo(StatsPanel);

@@ -1,5 +1,7 @@
 "use client";
 
+import { memo } from "react";
+
 import type { EventFormat } from "@bengottschalk/timer-core/events";
 import { multiBlindStats } from "@bengottschalk/timer-core/multi";
 import { solveValue, type Solve } from "@bengottschalk/timer-core/solve";
@@ -34,7 +36,7 @@ const recentSpec = (format: EventFormat): AverageSpec => (format === "mo3" ? { k
  * settings and the mean with their bests. Multi-Blind has no averages: its
  * last five, then its best result, points and successes, and no brackets. Wide screens have all this in the sidebar instead.
  */
-export default function ScreenStats({ eventId, format, stats, specs, solves, precision, onOpenAverage, onOpenSolve }: Props) {
+function ScreenStats({ eventId, format, stats, specs, solves, precision, onOpenAverage, onOpenSolve }: Props) {
   const recentAverage = recentSpec(format);
   const recent = solves.slice(-recentAverage.size);
   const full = recent.length === recentAverage.size && format !== "best";
@@ -129,3 +131,6 @@ function MultiBlindStats({ solves, precision, onOpenSolve }: { solves: Solve[]; 
     </section>
   );
 }
+
+// Memoized: the timer screen re-renders on every timer phase change, and this needn't.
+export default memo(ScreenStats);

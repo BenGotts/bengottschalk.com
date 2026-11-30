@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useRef, useState } from "react";
+import { memo, useEffect, useRef, useState } from "react";
 import { FaStar, FaTrophy } from "react-icons/fa6";
 import { solveValue, type Solve } from "@bengottschalk/timer-core/solve";
 import { averageBreakdown } from "@bengottschalk/timer-core/stats";
@@ -26,7 +26,7 @@ const ROW_HEIGHT = 28;
 /** Extra rows drawn above and below the visible ones, so fast scrolling doesn't show gaps. */
 const OVERSCAN = 20;
 
-export default function SolveList({ eventId, solves, rolling, rollingLabel, sotdSolveIds, precision, onOpen, onOpenAverage }: Props) {
+function SolveList({ eventId, solves, rolling, rollingLabel, sotdSolveIds, precision, onOpen, onOpenAverage }: Props) {
   const scroller = useRef<HTMLDivElement>(null);
   const [view, setView] = useState({ top: 0, height: 800 });
 
@@ -123,3 +123,6 @@ export default function SolveList({ eventId, solves, rolling, rollingLabel, sotd
     </div>
   );
 }
+
+// Memoized: the timer screen re-renders on every timer phase change, and this needn't.
+export default memo(SolveList);

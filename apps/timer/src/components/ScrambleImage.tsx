@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useRef } from "react";
+import { memo, useEffect, useRef } from "react";
 import { loadPuzzles, loadTwisty } from "@/lib/cubing";
 import { recolorSvg, type ColorScheme } from "@/lib/colorSchemes";
 import Square1Image from "./Square1Image";
@@ -8,7 +8,7 @@ import Square1Image from "./Square1Image";
 const NO_COLORS: ColorScheme = {};
 
 /** A flat picture of the scrambled puzzle, in the event's color scheme. */
-export default function ScrambleImage({ puzzleId, scramble, scheme = NO_COLORS }: { puzzleId: string; scramble: string; scheme?: ColorScheme }) {
+function ScrambleImage({ puzzleId, scramble, scheme = NO_COLORS }: { puzzleId: string; scramble: string; scheme?: ColorScheme }) {
   // cubing.js's Square-1 picture is small and hard to read, so it gets its own.
   if (puzzleId === "square1") return <Square1Image scramble={scramble} scheme={scheme} />;
   return <CubingImage puzzleId={puzzleId} scramble={scramble} scheme={scheme} />;
@@ -49,3 +49,6 @@ function CubingImage({ puzzleId, scramble, scheme }: { puzzleId: string; scrambl
   // Sized to fill the box; hint facelets (the dimmed copies cubing.js draws beside some faces) hidden, as TwistyPlayer does with hintFacelets: "none".
   return <div ref={host} className="h-full w-full [&_.hint-facelet]:hidden [&_.svg-wrapper]:h-full [&_.svg-wrapper]:w-full [&_svg]:h-full [&_svg]:w-full" aria-hidden />;
 }
+
+// Memoized: the timer screen re-renders on every timer phase change, and this needn't.
+export default memo(ScrambleImage);

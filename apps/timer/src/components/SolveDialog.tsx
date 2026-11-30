@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useState } from "react";
+import { memo, useEffect, useState } from "react";
 import { FaRegCopy, FaRegStar, FaStar, FaTrash, FaTrophy } from "react-icons/fa6";
 import { formatRoundAverage, ordinal, roundName } from "@bengottschalk/timer-core/competition";
 import { timerEvent } from "@bengottschalk/timer-core/events";
@@ -38,7 +38,7 @@ const PENALTIES: { value: Penalty; label: string }[] = [
   { value: "dnf", label: "DNF" },
 ];
 
-export default function SolveDialog({ solve, onClose, precision, sotdByEventDay, sotdEnabled, sotdDetails, readOnly, colorsFor }: Props) {
+function SolveDialog({ solve, onClose, precision, sotdByEventDay, sotdEnabled, sotdDetails, readOnly, colorsFor }: Props) {
   return (
     <Modal open={solve !== null} onClose={onClose} title={solve ? formatSolveWithPoints(solve, precision) : "Solve"}>
       {solve && <SolveDetails key={solve.id} solve={solve} onClose={onClose} precision={precision} sotdByEventDay={sotdByEventDay} sotdEnabled={sotdEnabled} sotdDetails={sotdDetails} readOnly={readOnly} colorsFor={colorsFor} />}
@@ -244,3 +244,6 @@ function SolveDetails({ solve, onClose, precision, sotdByEventDay, sotdEnabled, 
     </div>
   );
 }
+
+// Memoized: the timer screen re-renders on every timer phase change, and this needn't.
+export default memo(SolveDialog);

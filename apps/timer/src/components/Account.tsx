@@ -3,7 +3,7 @@
 // Signing in with WCA, the account menu, the sync status, and the choice
 // about solves made before signing in. Only rendered when sign-in is set up.
 
-import { useEffect, useRef, useState, useSyncExternalStore } from "react";
+import { memo, useEffect, useRef, useState, useSyncExternalStore } from "react";
 import { LuCloud, LuCloudAlert, LuCloudOff, LuLogOut, LuRefreshCw, LuTrophy } from "react-icons/lu";
 import { useCompetitionResultsState } from "@/lib/wca/competitionResultsContext";
 import { authClient, signInWithWca } from "@/lib/auth-client";
@@ -20,7 +20,7 @@ export function useSignedInWcaId(): string | null {
 }
 
 /** Watches the signed-in session and starts or stops syncing to match. Renders nothing. */
-export function AccountSession() {
+function AccountSessionInner() {
   const { data, isPending } = authClient.useSession();
   const user = data?.user ?? null;
   const id = user?.id ?? null;
@@ -78,7 +78,7 @@ function Avatar({ name, image }: { name: string; image: string | null }) {
 }
 
 /** The header's account control: a sign-in button, or the account menu with the sync status. */
-export function AccountButton() {
+function AccountButtonInner() {
   const results = useCompetitionResultsState();
   const sync = useSyncState();
   const [busy, setBusy] = useState(false);
@@ -225,7 +225,7 @@ function WcaResultsStatus({ className = "" }: { className?: string }) {
 }
 
 /** Asks what to do with solves this device had before signing in. */
-export function UnsyncedSolvesDialog() {
+function UnsyncedSolvesDialogInner() {
   const sync = useSyncState();
   const [busy, setBusy] = useState(false);
   const open = sync.status === "waiting" && sync.askingAboutUnsynced;
@@ -260,3 +260,9 @@ export function UnsyncedSolvesDialog() {
     </Modal>
   );
 }
+
+export const AccountButton = memo(AccountButtonInner);
+
+export const AccountSession = memo(AccountSessionInner);
+
+export const UnsyncedSolvesDialog = memo(UnsyncedSolvesDialogInner);

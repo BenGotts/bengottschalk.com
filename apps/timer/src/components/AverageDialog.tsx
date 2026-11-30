@@ -1,6 +1,6 @@
 "use client";
 
-import { useMemo, useState } from "react";
+import { memo, useMemo, useState } from "react";
 import { FaRegCopy, FaTrophy } from "react-icons/fa6";
 import { solveValue, type Solve } from "@bengottschalk/timer-core/solve";
 import { averageBreakdown, averageLabel, type AverageSpec } from "@bengottschalk/timer-core/stats";
@@ -31,7 +31,7 @@ interface Props {
  * parentheses), when it was done, its scramble and comment, and a Copy
  * button for the whole list.
  */
-export default function AverageDialog({ view, onClose, eventId, solves, precision, onOpenSolve }: Props) {
+function AverageDialog({ view, onClose, eventId, solves, precision, onOpenSolve }: Props) {
   const label = view ? averageLabel(view.spec) : "";
   const start = view ? view.end - view.spec.size + 1 : 0;
   const averaged = useMemo(() => (view && start >= 0 ? solves.slice(start, view.end + 1) : []), [view, start, solves]);
@@ -101,3 +101,6 @@ export default function AverageDialog({ view, onClose, eventId, solves, precisio
     </Modal>
   );
 }
+
+// Memoized: the timer screen re-renders on every timer phase change, and this needn't.
+export default memo(AverageDialog);

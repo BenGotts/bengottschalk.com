@@ -1,6 +1,6 @@
 "use client";
 
-import { useCallback, useEffect, useRef, useState, useSyncExternalStore } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
 import { useLiveQuery } from "dexie-react-hooks";
 import { signedInWcaId, syncStore } from "@/lib/sync";
 import { getMeta, setMeta } from "@/lib/db";
@@ -103,5 +103,6 @@ export function useCompetitionResults(): CompetitionResultsState {
     if (wcaId) void run(wcaId, true);
   }, [wcaId, run]);
 
-  return { wcaId, loading, progress, error, refreshedAt, liveCompetitionIds, refresh };
+  // One object while nothing changes, so the context it goes in doesn't re-render its readers on every timer phase change.
+  return useMemo(() => ({ wcaId, loading, progress, error, refreshedAt, liveCompetitionIds, refresh }), [wcaId, loading, progress, error, refreshedAt, liveCompetitionIds, refresh]);
 }

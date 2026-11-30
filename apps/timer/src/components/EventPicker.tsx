@@ -1,9 +1,11 @@
 "use client";
 
+import { memo } from "react";
+
 import { TIMER_EVENTS } from "@bengottschalk/timer-core/events";
 import { eventIconClass } from "@bengottschalk/wca/events";
 
-export default function EventPicker({ eventId, onChange }: { eventId: string; onChange: (eventId: string) => void }) {
+function EventPicker({ eventId, onChange }: { eventId: string; onChange: (eventId: string) => void }) {
   return (
     <label className="flex items-center gap-2">
       <span className={`${eventIconClass(eventId)} text-xl`} aria-hidden />
@@ -20,3 +22,6 @@ export default function EventPicker({ eventId, onChange }: { eventId: string; on
     </label>
   );
 }
+
+// Memoized: the timer screen re-renders on every timer phase change, and this needn't.
+export default memo(EventPicker);

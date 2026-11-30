@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useRef, useSyncExternalStore } from "react";
+import { memo, useEffect, useRef, useSyncExternalStore } from "react";
 import { answerConfirm, confirmStore } from "@/lib/confirm";
 import Modal from "./Modal";
 
@@ -10,7 +10,7 @@ const NONE = () => null;
  * The timer's confirmation dialog (see confirmAction in lib/confirm.ts).
  * The confirm button has focus, so Enter confirms; Escape or Cancel doesn't.
  */
-export default function ConfirmDialog() {
+function ConfirmDialog() {
   const request = useSyncExternalStore(confirmStore.subscribe, confirmStore.getSnapshot, NONE);
   const confirmButton = useRef<HTMLButtonElement>(null);
   useEffect(() => {
@@ -38,3 +38,6 @@ export default function ConfirmDialog() {
     </Modal>
   );
 }
+
+// Memoized: the timer screen re-renders on every timer phase change, and this needn't.
+export default memo(ConfirmDialog);

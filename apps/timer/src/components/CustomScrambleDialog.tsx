@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useState } from "react";
+import { memo, useEffect, useState } from "react";
 import { timerEvent } from "@bengottschalk/timer-core/events";
 import type { ColorScheme } from "@/lib/colorSchemes";
 import { checkScramble, type ScrambleCheck } from "@/lib/scrambles";
@@ -8,7 +8,7 @@ import Modal from "./Modal";
 import ScrambleImage from "./ScrambleImage";
 
 /** Type or paste a scramble (from a competition, a friend, a video). It's checked against the puzzle as you type, with a picture once it reads. */
-export default function CustomScrambleDialog({ open, eventId, scheme, onClose, onUse }: {
+function CustomScrambleDialog({ open, eventId, scheme, onClose, onUse }: {
   open: boolean;
   eventId: string;
   scheme: ColorScheme;
@@ -89,3 +89,6 @@ function CustomScrambleForm({ eventId, scheme, onUse }: { eventId: string; schem
     </form>
   );
 }
+
+// Memoized: the timer screen re-renders on every timer phase change, and this needn't.
+export default memo(CustomScrambleDialog);

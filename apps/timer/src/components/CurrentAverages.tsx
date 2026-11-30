@@ -1,5 +1,7 @@
 "use client";
 
+import { memo } from "react";
+
 import type { EventFormat } from "@bengottschalk/timer-core/events";
 import { multiBlindStats } from "@bengottschalk/timer-core/multi";
 import type { Solve } from "@bengottschalk/timer-core/solve";
@@ -26,7 +28,7 @@ interface Props {
  * averages, so it shows its best result instead. Phones show these in
  * ScreenStats instead.
  */
-export default function CurrentAverages({ eventId, format, specs, stats, solves, precision, onOpenAverage, onOpenSolve }: Props) {
+function CurrentAverages({ eventId, format, specs, stats, solves, precision, onOpenAverage, onOpenSolve }: Props) {
   if (format === "best") {
     const { bestIndex, successes, attempts } = multiBlindStats(solves);
     if (attempts === 0) return null;
@@ -66,3 +68,6 @@ export default function CurrentAverages({ eventId, format, specs, stats, solves,
     </ul>
   );
 }
+
+// Memoized: the timer screen re-renders on every timer phase change, and this needn't.
+export default memo(CurrentAverages);
