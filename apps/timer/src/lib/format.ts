@@ -1,5 +1,6 @@
 import { timerEvent } from "@bengottschalk/timer-core/events";
 import { multiBlindResultPoints, multiBlindTimeMs } from "@bengottschalk/timer-core/multi";
+import type { SolveDelta } from "@bengottschalk/timer-core/pbs";
 import type { Solve } from "@bengottschalk/timer-core/solve";
 import { formatAverage, formatClockTime, formatTime, type Precision } from "@bengottschalk/timer-core/time";
 
@@ -28,12 +29,36 @@ export function multiPointsText(solve: Pick<Solve, "multi" | "penalty">): string
 
 /** A solve's result for lists: `12.34`, `14.34+`, `DNF`, `28` moves, or `6/7 54:12.34`. */
 export function formatSolve(solve: Solve, precision: Precision): string {
+  const { text, plusTwo } = formatSolveParts(solve, precision);
+  return plusTwo && timerEvent(solve.eventId).kind === "time" ? `${text}+` : text;
+}
+
+/**
+ * A solve's result split for showing: the result with any +2 already added
+ * (`14.34`, `2/2 1:07.00`), whether it has a +2 (shown beside it as a "+2"
+ * mark, as a bare trailing `+` is easy to miss).
+ */
+export function formatSolveParts(solve: Solve, precision: Precision): { text: string; plusTwo: boolean } {
   const { kind } = timerEvent(solve.eventId);
-  if (kind === "fewest-moves") return solve.penalty === "dnf" || !solve.fmc ? "DNF" : String(solve.fmc.moves);
-  if (kind === "multi-blind") return formatMultiResult(solve, precision);
-  if (solve.penalty === "dnf") return "DNF";
-  if (solve.penalty === "+2") return `${formatTime(solve.timeMs + 2000, precision)}+`;
-  return formatTime(solve.timeMs, precision);
+  if (kind === "fewest-moves") return { text: solve.penalty === "dnf" || !solve.fmc ? "DNF" : String(solve.fmc.moves), plusTwo: false };
+  const plusTwo = solve.penalty === "+2";
+  if (kind === "multi-blind") return { text: formatMultiResult(solve, precision), plusTwo };
+  if (solve.penalty === "dnf") return { text: "DNF", plusTwo: false };
+  return { text: formatTime(solve.timeMs + (plusTwo ? 2000 : 0), precision), plusTwo };
+}
+
+const MINUS = "\u2212";
+
+/**
+ * How a solve compares with the one before (see `solveDeltas`): `−0.84`,
+ * `+1.31`, `+1:02.30`, `±0.00`; `−3` moves for FMC; `+2 pts` for Multi-Blind.
+ */
+export function formatDelta(delta: SolveDelta, precision: Precision): string {
+  const sign = delta.amount > 0 ? "+" : delta.amount < 0 ? MINUS : "±";
+  const size = Math.abs(delta.amount);
+  if (delta.unit === "points") return `${sign}${formatPoints(size)}`;
+  if (delta.unit === "moves") return `${sign}${size}`;
+  return `${sign}${formatTime(size, precision)}`;
 }
 
 /** A solve's result with Multi-Blind's points after it (`6/7 54:12.34 · 5 pts`), for copied text and titles. */

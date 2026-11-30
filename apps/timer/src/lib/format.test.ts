@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { solveValue, type Solve } from "@bengottschalk/timer-core/solve";
 import { sessionSummary } from "@bengottschalk/timer-core/summary";
-import { formatMean, formatPoints, formatSolve, formatSolveWithPoints, multiPointsText } from "./format";
+import { formatDelta, formatMean, formatPoints, formatSolve, formatSolveParts, formatSolveWithPoints, multiPointsText } from "./format";
 import { sessionClipboardText } from "./sessionText";
 
 const multi = (solved: number, attempted: number, timeMs: number, changes: Partial<Solve> = {}): Solve => ({
@@ -67,5 +67,37 @@ describe("FMC means", () => {
     expect(formatMean("333fm", 85 / 3, "hundredths")).toBe("28.33");
     expect(formatMean("333fm", 85 / 3, "thousandths")).toBe("28.33");
     expect(formatSolve({ ...multi(0, 0, 0), eventId: "333fm", multi: null, fmc: { solution: "", moves: 28 } }, "hundredths")).toBe("28");
+  });
+});
+
+const timed = (timeMs: number, penalty: Solve["penalty"]): Solve => ({ ...multi(0, 0, 0), eventId: "333", multi: null, timeMs, penalty });
+
+describe("penalties", () => {
+  it("adds the +2 to the time and says so apart from it", () => {
+    expect(formatSolve(timed(12_340, "+2"), "hundredths")).toBe("14.34+");
+    expect(formatSolveParts(timed(12_340, "+2"), "hundredths")).toEqual({ text: "14.34", plusTwo: true });
+    expect(formatSolveParts(timed(12_340, "none"), "hundredths")).toEqual({ text: "12.34", plusTwo: false });
+    expect(formatSolveParts(timed(12_340, "dnf"), "hundredths")).toEqual({ text: "DNF", plusTwo: false });
+  });
+
+  it("marks a Multi-Blind +2 (already in its time) and DNF", () => {
+    expect(formatSolveParts(multi(2, 2, 65_000, { penalty: "+2" }), "hundredths")).toEqual({ text: "2/2 1:07.00", plusTwo: true });
+    expect(formatSolveParts(multi(1, 2, 65_000), "hundredths")).toEqual({ text: "DNF (1/2 1:05.00)", plusTwo: false });
+  });
+});
+
+describe("deltas", () => {
+  it("signs times with a real minus, and keeps minutes", () => {
+    expect(formatDelta({ amount: -840, unit: "ms", direction: "better" }, "hundredths")).toBe("\u22120.84");
+    expect(formatDelta({ amount: 1310, unit: "ms", direction: "worse" }, "hundredths")).toBe("+1.31");
+    expect(formatDelta({ amount: 62_300, unit: "ms", direction: "worse" }, "hundredths")).toBe("+1:02.30");
+    expect(formatDelta({ amount: -9, unit: "ms", direction: "better" }, "thousandths")).toBe("\u22120.009");
+    expect(formatDelta({ amount: 0, unit: "ms", direction: "same" }, "hundredths")).toBe("\u00b10.00");
+  });
+
+  it("counts moves and points", () => {
+    expect(formatDelta({ amount: -3, unit: "moves", direction: "better" }, "hundredths")).toBe("\u22123");
+    expect(formatDelta({ amount: 1, unit: "points", direction: "better" }, "hundredths")).toBe("+1 pt");
+    expect(formatDelta({ amount: -2, unit: "points", direction: "worse" }, "hundredths")).toBe("\u22122 pts");
   });
 });

@@ -6,7 +6,8 @@ import { solveValue, type Solve } from "@bengottschalk/timer-core/solve";
 import { averageBreakdown, averageLabel, type AverageSpec } from "@bengottschalk/timer-core/stats";
 import type { Precision } from "@bengottschalk/timer-core/time";
 import { averageClipboardText } from "@/lib/averageText";
-import { formatDateTime, formatMean, formatSolve } from "@/lib/format";
+import { formatDateTime, formatMean } from "@/lib/format";
+import SolveResult from "./SolveResult";
 import Modal from "./Modal";
 
 /** An average to show: its kind and size, and which solves it covers. */
@@ -64,7 +65,7 @@ export default function AverageDialog({ view, onClose, eventId, solves, precisio
           </div>
           <ol className="divide-y divide-base-300 rounded-box border border-base-300">
             {averaged.map((solve, i) => {
-              const time = formatSolve(solve, precision);
+              const time = <SolveResult solve={solve} precision={precision} />;
               return (
                 <li key={solve.id}>
                   <button
@@ -75,7 +76,7 @@ export default function AverageDialog({ view, onClose, eventId, solves, precisio
                     <span className="timer-digits text-sm text-muted">{start + i + 1}.</span>
                     {/* Dropped times stay in parentheses: the best in green, the worst in red. */}
                     <span className={`timer-digits font-medium ${dropped[i] === "best" ? "text-success" : dropped[i] === "worst" ? "text-error" : solve.competition ? "text-ink-gold" : ""}`}>
-                      {trimmed[i] ? `(${time})` : time}
+                      {trimmed[i] ? <>({time})</> : time}
                     </span>
                     <span className="text-xs text-muted">
                       {formatDateTime(solve.startedAt)}

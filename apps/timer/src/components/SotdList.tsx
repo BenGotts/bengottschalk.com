@@ -7,7 +7,8 @@ import { timerEvent } from "@bengottschalk/timer-core/events";
 import type { Solve } from "@bengottschalk/timer-core/solve";
 import type { Precision } from "@bengottschalk/timer-core/time";
 import { db } from "@/lib/db";
-import { formatDay, formatSolve } from "@/lib/format";
+import { formatDay } from "@/lib/format";
+import SolveResult from "./SolveResult";
 
 /**
  * The event's Solves of the Day, newest first. Each event has its own (like
@@ -35,7 +36,7 @@ export default function SotdList({ eventId, precision, onOpen }: { eventId: stri
             <span className="grow text-sm">
               {solve.competition && <span className="text-ink-gold"><FaTrophy className="inline align-[-2px]" aria-hidden /> {solve.competition.competitionName}</span>}
             </span>
-            <span className="timer-digits">{formatSolve(solve, precision)}</span>
+            <span className="timer-digits whitespace-nowrap"><SolveResult solve={solve} precision={precision} /></span>
           </button>
         </li>
       ))}

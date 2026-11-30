@@ -5,7 +5,8 @@ import { multiBlindStats } from "@bengottschalk/timer-core/multi";
 import { solveValue, type Solve } from "@bengottschalk/timer-core/solve";
 import { averageBreakdown, averageLabel, type AverageSpec, type SessionStats } from "@bengottschalk/timer-core/stats";
 import type { Precision } from "@bengottschalk/timer-core/time";
-import { formatMean, formatMultiResult, formatSolve, multiPointsText } from "@/lib/format";
+import { formatMean, formatMultiResult, multiPointsText } from "@/lib/format";
+import SolveResult from "./SolveResult";
 
 interface Props {
   eventId: string;
@@ -59,7 +60,7 @@ export default function ScreenStats({ eventId, format, stats, specs, solves, pre
         <ol className="timer-digits text-sm">
           {newestFirst.length === 0 && <li className="text-muted">–</li>}
           {newestFirst.map(({ solve, index, end }) => {
-            const time = formatSolve(solve, precision);
+            const time = <SolveResult solve={solve} precision={precision} />;
             return (
               <li key={solve.id} className="flex items-baseline gap-2 leading-6 [@media(max-height:700px)]:leading-5">
                 <span className="shrink-0 text-right text-xs text-muted" style={{ width: indexWidth }}>{index + 1}.</span>
@@ -68,7 +69,7 @@ export default function ScreenStats({ eventId, format, stats, specs, solves, pre
                   className={`link-hover min-w-0 truncate text-left ${end === "best" ? "text-success" : end === "worst" ? "text-error" : solve.competition ? "text-ink-gold" : ""}`}
                   onClick={() => onOpenSolve(index)}
                 >
-                  {end ? `(${time})` : time}
+                  {end ? <>({time})</> : time}
                 </button>
               </li>
             );

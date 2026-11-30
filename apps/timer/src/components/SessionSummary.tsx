@@ -8,10 +8,11 @@ import { solveValue, type Solve } from "@bengottschalk/timer-core/solve";
 import type { AverageSpec } from "@bengottschalk/timer-core/stats";
 import { sessionSummary, type PlacedAverage } from "@bengottschalk/timer-core/summary";
 import type { Precision } from "@bengottschalk/timer-core/time";
-import { formatMean, formatMultiResult, formatSolveWithPoints, formatValue, multiPointsText } from "@/lib/format";
+import { formatMean, formatMultiResult, formatValue, multiPointsText } from "@/lib/format";
 import { sessionClipboardText } from "@/lib/sessionText";
 import AverageDialog, { type AverageView } from "./AverageDialog";
 import Modal from "./Modal";
+import SolveResult from "./SolveResult";
 
 const LIST_LIMIT = 1000;
 
@@ -136,7 +137,7 @@ export function SessionSummary({ name, eventId, solves, precision, onOpenSolve }
             <li key={solve.id}>
               <button type="button" className="grid w-full grid-cols-[2.5rem_5.5rem_1fr] gap-x-3 px-3 py-1.5 text-left hover:bg-base-200" onClick={() => onOpenSolve(solve)}>
                 <span className="timer-digits text-sm text-muted">{i + 1}.</span>
-                <span className="timer-digits text-sm">{formatSolveWithPoints(solve, precision)}</span>
+                <span className="timer-digits text-sm"><SolveResult solve={solve} precision={precision} />{multiPointsText(solve) && ` · ${multiPointsText(solve)}`}</span>
                 <span className="scramble-text truncate text-xs text-muted">{solve.scramble || "–"}</span>
               </button>
             </li>
