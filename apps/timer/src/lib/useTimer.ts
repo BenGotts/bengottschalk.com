@@ -90,6 +90,8 @@ export function useTimer({ enabled, inspection, holdMs, memoSplit, voice, onFini
   const memoRef = useRef<number | null>(null);
   const pointerRef = useRef<number | null>(null);
   const holdTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
+  /** When the current hold began (the press's timestamp). */
+  const holdStartRef = useRef(0);
   const calloutTimers = useRef<ReturnType<typeof setTimeout>[]>([]);
   const [startedAt, setStartedAt] = useState(0);
   const [inspectionStartedAt, setInspectionStartedAt] = useState<number | null>(null);
@@ -158,6 +160,7 @@ export function useTimer({ enabled, inspection, holdMs, memoSplit, voice, onFini
       return;
     }
     go("holding");
+    holdStartRef.current = time;
     clearHold();
     holdTimer.current = setTimeout(() => {
       if (phaseRef.current === "holding") go("ready");
@@ -165,7 +168,10 @@ export function useTimer({ enabled, inspection, holdMs, memoSplit, voice, onFini
   }, [go, clearHold, clearCallouts]);
 
   const release = useCallback((time: number, method: StartMethod) => {
-    const current = phaseRef.current;
+    // Whether the hold was long enough goes by the events' own times, not the hold timer: a busy page can
+    // handle the release before the overdue timer has fired (or only after it fired, for a short hold).
+    let current = phaseRef.current;
+    if (current === "holding" || current === "ready") current = time - holdStartRef.current >= optionsRef.current.holdMs ? "ready" : "holding";
     clearHold();
     if (current === "idle" && optionsRef.current.inspection) {
       beginInspection(time);
