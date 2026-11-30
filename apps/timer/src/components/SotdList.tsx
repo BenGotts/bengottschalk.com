@@ -1,5 +1,7 @@
 "use client";
 
+import { memo } from "react";
+
 import { Dexie } from "dexie";
 import { useLiveQuery } from "dexie-react-hooks";
 import { FaStar, FaTrophy } from "react-icons/fa6";
@@ -13,7 +15,7 @@ import { formatDay, formatSolve } from "@/lib/format";
  * The event's Solves of the Day, newest first. Each event has its own (like
  * the solve list and stats beside it, this follows the event picked above).
  */
-export default function SotdList({ eventId, precision, onOpen }: { eventId: string; precision: Precision; onOpen: (solve: Solve) => void }) {
+function SotdList({ eventId, precision, onOpen }: { eventId: string; precision: Precision; onOpen: (solve: Solve) => void }) {
   const rows = useLiveQuery(async () => {
     const marks = (await db.sotdMarks.where("[eventId+date]").between([eventId, Dexie.minKey], [eventId, Dexie.maxKey]).toArray()).toReversed()
       .filter((m) => m.deletedAt === null);
@@ -42,3 +44,6 @@ export default function SotdList({ eventId, precision, onOpen }: { eventId: stri
     </ul>
   );
 }
+
+// Memoized: the timer screen re-renders on every timer phase change, and this needn't.
+export default memo(SotdList);

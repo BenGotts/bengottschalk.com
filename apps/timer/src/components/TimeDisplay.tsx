@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useState } from "react";
+import { memo, useEffect, useState } from "react";
 import { formatRunning, formatTime, type Precision } from "@bengottschalk/timer-core/time";
 import type { TimerPhase } from "@/lib/useTimer";
 import { inspectionPenalty } from "@/lib/useTimer";
@@ -32,7 +32,7 @@ function useFrameClock(active: boolean) {
   return now;
 }
 
-export default function TimeDisplay({ phase, startedAt, inspectionStartedAt, memoMs, lastResult, precision, hideRunningTime }: Props) {
+function TimeDisplay({ phase, startedAt, inspectionStartedAt, memoMs, lastResult, precision, hideRunningTime }: Props) {
   const inspecting = inspectionStartedAt !== null && (phase === "inspecting" || phase === "holding" || phase === "ready");
   const now = useFrameClock(phase === "running" || inspecting);
 
@@ -61,3 +61,6 @@ export default function TimeDisplay({ phase, startedAt, inspectionStartedAt, mem
     </div>
   );
 }
+
+// Memoized: the timer screen re-renders on every timer phase change, and this needn't.
+export default memo(TimeDisplay);

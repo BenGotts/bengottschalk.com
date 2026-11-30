@@ -1,6 +1,6 @@
 "use client";
 
-import { useState } from "react";
+import { memo, useState } from "react";
 import { FaChartSimple, FaCodeMerge, FaPlus, FaTrashCan } from "react-icons/fa6";
 import { branchesOf, deletingKeepsSolves, discardBranch, mergeBranch, sessionSolves, type TimerSession } from "@bengottschalk/timer-core/sessions";
 import { sessionStats } from "@bengottschalk/timer-core/stats";
@@ -40,7 +40,16 @@ const plural = (n: number, word: string) => `${n.toLocaleString()} ${word}${n ==
 
 const STATUS_LABEL = { active: "Active", merged: "Merged", discarded: "Discarded" } as const;
 
-export default function SessionsDialog({ open, onClose, main, sessions, solves, currentId, onSelect, precision, onStartTemporary, onOpenSolve }: Props) {
+function SessionsDialog({ open, onClose, ...props }: Props) {
+  // The list (and each session's stats, worked out from all the event's solves) is only made while the dialog is open.
+  return (
+    <Modal open={open} onClose={onClose} title={`${timerEvent(props.main.eventId).name} sessions`} wide>
+      <SessionsList onClose={onClose} {...props} />
+    </Modal>
+  );
+}
+
+function SessionsList({ onClose, main, sessions, solves, currentId, onSelect, precision, onStartTemporary, onOpenSolve }: Omit<Props, "open">) {
   const [summaryOf, setSummaryOf] = useState<TimerSession | null>(null);
   const event = timerEvent(main.eventId);
   const averageLabel = event.format === "mo3" ? "mo3" : "ao5";
@@ -102,7 +111,7 @@ export default function SessionsDialog({ open, onClose, main, sessions, solves, 
   const branches = branchesOf(main, sessions);
 
   return (
-    <Modal open={open} onClose={onClose} title={`${event.name} sessions`} wide>
+    <>
       <ul className="space-y-2">
         <li>
           <SessionRow
@@ -169,7 +178,7 @@ export default function SessionsDialog({ open, onClose, main, sessions, solves, 
           onOpenSolve={onOpenSolve}
         />
       )}
-    </Modal>
+    </>
   );
 }
 
@@ -185,3 +194,6 @@ function SessionRow({ title, badge, detail, current, onSelect, children }: { tit
     </div>
   );
 }
+
+// Memoized: the timer screen re-renders on every timer phase change, and this needn't.
+export default memo(SessionsDialog);

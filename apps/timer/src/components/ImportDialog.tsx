@@ -1,6 +1,6 @@
 "use client";
 
-import { useState } from "react";
+import { memo, useState } from "react";
 import { parseCsTimerExport, type CsTimerSession } from "@bengottschalk/timer-core/cstimer";
 import { TIMER_EVENTS, timerEvent } from "@bengottschalk/timer-core/events";
 import { uuidv7 } from "@bengottschalk/timer-core/id";
@@ -17,7 +17,7 @@ interface Plan {
 
 const isTarget = (value: string): value is Plan["target"] => value === "main" || value === "branch" || value === "skip";
 
-export default function ImportDialog({ open, onClose }: { open: boolean; onClose: () => void }) {
+function ImportDialog({ open, onClose }: { open: boolean; onClose: () => void }) {
   const [plans, setPlans] = useState<Plan[] | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [result, setResult] = useState<string | null>(null);
@@ -161,3 +161,6 @@ export default function ImportDialog({ open, onClose }: { open: boolean; onClose
     </Modal>
   );
 }
+
+// Memoized: the timer screen re-renders on every timer phase change, and this needn't.
+export default memo(ImportDialog);

@@ -1,6 +1,6 @@
 "use client";
 
-import { useState } from "react";
+import { memo, useState } from "react";
 import { FaArrowRotateLeft, FaPlus, FaXmark } from "react-icons/fa6";
 import { timerEvent, type EventFormat } from "@bengottschalk/timer-core/events";
 import { parseAverageLabel } from "@bengottschalk/timer-core/stats";
@@ -48,7 +48,7 @@ const isPrecision = (value: string): value is Settings["precision"] => value ===
 type Scope = "all" | "event";
 
 /** The settings in a dialog: how wide screens open them (phones have a Settings tab with the same panel). */
-export default function SettingsDialog({ open, onClose, onImportCsTimer, ...panel }: Props) {
+function SettingsDialog({ open, onClose, onImportCsTimer, ...panel }: Props) {
   return (
     <Modal open={open} onClose={onClose} title="Settings">
       {/* The import has its own dialog, so this one closes first. */}
@@ -62,7 +62,7 @@ export default function SettingsDialog({ open, onClose, onImportCsTimer, ...pane
  * setting an event can have for itself shows whether it's the event's own
  * value (with a reset back to the one for all events) or the shared one.
  */
-export function SettingsPanel({ stored, eventId, onChange, onImportCsTimer, authEnabled }: PanelProps) {
+function SettingsPanelInner({ stored, eventId, onChange, onImportCsTimer, authEnabled }: PanelProps) {
   const [message, setMessage] = useState<string | null>(null);
   const [scope, setScope] = useState<Scope>("all");
   const event = timerEvent(eventId);
@@ -385,3 +385,8 @@ function Toggle({ label, checked, onChange, disabled, own }: { label: string; ch
     </div>
   );
 }
+
+// Memoized: the timer screen re-renders on every timer phase change, and this needn't.
+export default memo(SettingsDialog);
+
+export const SettingsPanel = memo(SettingsPanelInner);

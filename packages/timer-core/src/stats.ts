@@ -223,3 +223,108 @@ export function isNewBest(values: readonly number[]): boolean {
   if (last === undefined || !Number.isFinite(last) || values.length < 2) return false;
   return values.slice(0, -1).every((value) => last < value);
 }
+
+// Keeping stats up to date as solves are added. Saving a solve adds one value
+// to the end, which changes only the last window of each average: these work
+// out just the new windows and carry the rest over, so a save costs the same
+// with 50 solves or 50,000. Anything else (an edit, a delete, a penalty change,
+// different averages) starts over. Either way the results are exactly what
+// working them out from scratch gives: the new windows go through
+// `rollingAverages` too, and times are whole milliseconds (move counts are
+// whole too), so every sum is exact whichever solve it starts from.
+
+/** Whether `values` is `before` with more values on the end (or the same values). */
+function extendsValues(before: readonly number[], values: readonly number[]): boolean {
+  if (values.length < before.length) return false;
+  for (let i = 0; i < before.length; i++) if (!Object.is(before[i], values[i])) return false;
+  return true;
+}
+
+/** The rolling averages for `values` that `previous` (worked out over the start of them) doesn't have yet. */
+function rollingTail(values: readonly number[], from: number, spec: AverageSpec): (number | null)[] {
+  // The windows ending at `from` onwards start `size - 1` solves before it.
+  const start = Math.max(0, from - spec.size + 1);
+  return rollingAverages(values.slice(start), spec).slice(from - start);
+}
+
+/** A rolling-average series that can take more values without starting over. */
+export interface RollingState {
+  values: readonly number[];
+  spec: AverageSpec;
+  rolling: (number | null)[];
+}
+
+/**
+ * `rollingAverages(values, spec)`, carrying over `previous` when `values`
+ * only adds to the values it was worked out from (and returning it as it is
+ * when nothing changed).
+ */
+export function updateRolling(previous: RollingState | null, values: readonly number[], spec: AverageSpec): RollingState {
+  if (previous && previous.spec.kind === spec.kind && previous.spec.size === spec.size && extendsValues(previous.values, values)) {
+    if (values.length === previous.values.length) return previous;
+    return { values, spec, rolling: previous.rolling.concat(rollingTail(values, previous.values.length, spec)) };
+  }
+  return { values, spec, rolling: rollingAverages(values, spec) };
+}
+
+/** Session stats that can take more values without starting over. */
+export interface StatsState {
+  values: readonly number[];
+  specs: readonly AverageSpec[];
+  stats: SessionStats;
+  /** The sum of the values that aren't DNFs, for the mean. */
+  sum: number;
+}
+
+const sameSpecs = (a: readonly AverageSpec[], b: readonly AverageSpec[]) =>
+  a.length === b.length && a.every((spec, i) => spec.kind === b[i].kind && spec.size === b[i].size);
+
+/**
+ * `sessionStats(values, specs)`, carrying over `previous` when `values` only
+ * adds to the values it was worked out from (and returning it as it is when
+ * nothing changed).
+ */
+export function updateStats(previous: StatsState | null, values: readonly number[], specs: readonly AverageSpec[] = DEFAULT_AVERAGES): StatsState {
+  if (!previous || !sameSpecs(previous.specs, specs) || !extendsValues(previous.values, values)) {
+    let sum = 0;
+    for (const value of values) if (Number.isFinite(value)) sum += value;
+    return { values, specs, stats: sessionStats(values, specs), sum };
+  }
+  const from = previous.values.length;
+  if (values.length === from) return previous;
+
+  const before = previous.stats;
+  let { best, bestIndex, worst, solved } = before;
+  let { sum } = previous;
+  for (let index = from; index < values.length; index++) {
+    const value = values[index];
+    if (!Number.isFinite(value)) continue;
+    solved++;
+    sum += value;
+    if (best === null || value < best) {
+      best = value;
+      bestIndex = index;
+    }
+    if (worst === null || value > worst) worst = value;
+  }
+
+  const averages = before.averages.map((average): AverageStat => {
+    const tail = rollingTail(values, from, average.spec);
+    let { best: bestAverage, bestEnd } = average;
+    tail.forEach((value, offset) => {
+      if (value === null) return;
+      if (bestAverage === null || value < bestAverage) {
+        bestAverage = value;
+        bestEnd = from + offset;
+      }
+    });
+    return { ...average, current: tail.at(-1) ?? null, best: bestAverage, bestEnd };
+  });
+
+  return {
+    values,
+    specs,
+    sum,
+    stats: { count: values.length, solved, last: values.at(-1) ?? null, best, bestIndex, worst, mean: solved > 0 ? sum / solved : null, averages },
+  };
+}

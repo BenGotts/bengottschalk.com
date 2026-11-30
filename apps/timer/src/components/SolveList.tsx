@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useRef, useState } from "react";
+import { memo, useEffect, useRef, useState } from "react";
 import { FaStar, FaTrophy } from "react-icons/fa6";
 import { solveValue, type Solve } from "@bengottschalk/timer-core/solve";
 import { averageBreakdown } from "@bengottschalk/timer-core/stats";
@@ -26,7 +26,7 @@ const ROW_HEIGHT = 28;
 /** Extra rows drawn above and below the visible ones, so fast scrolling doesn't show gaps. */
 const OVERSCAN = 20;
 
-export default function SolveList({ eventId, solves, rolling, rollingLabel, sotdSolveIds, precision, onOpen, onOpenAverage }: Props) {
+function SolveList({ eventId, solves, rolling, rollingLabel, sotdSolveIds, precision, onOpen, onOpenAverage }: Props) {
   const scroller = useRef<HTMLDivElement>(null);
   const [view, setView] = useState({ top: 0, height: 800 });
 
@@ -74,52 +74,89 @@ export default function SolveList({ eventId, solves, rolling, rollingLabel, sotd
         </thead>
         <tbody className="timer-digits">
           {first > 0 && <tr aria-hidden style={{ height: first * ROW_HEIGHT }} />}
-          {rows.map((i) => {
-            const solve = solves[i];
-            return (
-              <tr key={solve.id} style={{ height: ROW_HEIGHT }} className={`${solve.competition ? "bg-ink-gold/8 hover:bg-ink-gold/15" : "hover:bg-base-300"} ${i === recentFrom ? "lg:[&>td]:border-b-4 lg:[&>td]:border-b-primary/70" : ""}`}>
-                <td className="text-muted">{i + 1}</td>
-                <td>
-                  {(() => {
-                    const dropped = recentFrom >= 0 && i >= recentFrom ? recentDropped[i - recentFrom] ?? null : null;
-                    const time = formatSolve(solve, precision);
-                    return (
-                      <button
-                        type="button"
-                        className={`link-hover text-left ${solve.competition ? "text-ink-gold" : ""} ${dropped === "best" ? "lg:text-success" : dropped === "worst" ? "lg:text-error" : ""}`}
-                        onClick={() => onOpen(solve)}
-                      >
-                        {dropped ? <><span className="hidden lg:inline">(</span>{time}<span className="hidden lg:inline">)</span></> : time}
-                      </button>
-                    );
-                  })()}
-                </td>
-                <td className="text-muted">
-                  {multi ? (multiPointsText(solve) ?? "–") : rolling[i] === null ? formatMean(eventId, null, precision) : (
-                    <button type="button" className="link-hover" onClick={() => onOpenAverage(i)} aria-label={`${rollingLabel} ending at solve ${i + 1}`}>
-                      {formatMean(eventId, rolling[i], precision)}
-                    </button>
-                  )}
-                </td>
-                <td>
-                  <div className="flex items-center justify-end gap-1.5">
-                  {solve.competition && (
-                    <FaTrophy
-                      className="text-ink-gold"
-                      title={`${solve.competition.competitionName}${solve.competition.status === "live" ? " (live)" : ""}`}
-                      aria-label={`Competition attempt: ${solve.competition.competitionName}`}
-                    />
-                  )}
-                  {solve.comment && <span className="text-muted" title={solve.comment} aria-label="Has a comment">“</span>}
-                  {sotdSolveIds.has(solve.id) && <FaStar className="text-accent" title="Solve of the Day" aria-label="Solve of the Day" />}
-                  </div>
-                </td>
-              </tr>
-            );
-          })}
+          {rows.map((i) => (
+            <SolveRow
+              key={solves[i].id}
+              eventId={eventId}
+              solve={solves[i]}
+              index={i}
+              rolling={rolling[i] ?? null}
+              rollingLabel={rollingLabel}
+              multi={multi}
+              dropped={recentFrom >= 0 && i >= recentFrom ? recentDropped[i - recentFrom] ?? null : null}
+              underlined={i === recentFrom}
+              sotd={sotdSolveIds.has(solves[i].id)}
+              precision={precision}
+              onOpen={onOpen}
+              onOpenAverage={onOpenAverage}
+            />
+          ))}
           {last < solves.length && <tr aria-hidden style={{ height: (solves.length - last) * ROW_HEIGHT }} />}
         </tbody>
       </table>
     </div>
   );
 }
+
+interface RowProps {
+  eventId: string;
+  solve: Solve;
+  /** The solve's place in the list, oldest first. */
+  index: number;
+  rolling: number | null;
+  rollingLabel: string;
+  multi: boolean;
+  /** Which end of the current ao5 it's dropped from, if it's in it and dropped. */
+  dropped: "best" | "worst" | null;
+  /** Whether the thick line under the current average goes under this row. */
+  underlined: boolean;
+  sotd: boolean;
+  precision: Precision;
+  onOpen: (solve: Solve) => void;
+  onOpenAverage: (end: number) => void;
+}
+
+/**
+ * One solve. Memoized, so saving a solve draws just the new row (and the few
+ * whose place in the current average changed), not every row on screen.
+ */
+const SolveRow = memo(function SolveRow({ eventId, solve, index: i, rolling, rollingLabel, multi, dropped, underlined, sotd, precision, onOpen, onOpenAverage }: RowProps) {
+  const time = formatSolve(solve, precision);
+  return (
+    <tr style={{ height: ROW_HEIGHT }} className={`${solve.competition ? "bg-ink-gold/8 hover:bg-ink-gold/15" : "hover:bg-base-300"} ${underlined ? "lg:[&>td]:border-b-4 lg:[&>td]:border-b-primary/70" : ""}`}>
+      <td className="text-muted">{i + 1}</td>
+      <td>
+        <button
+          type="button"
+          className={`link-hover text-left ${solve.competition ? "text-ink-gold" : ""} ${dropped === "best" ? "lg:text-success" : dropped === "worst" ? "lg:text-error" : ""}`}
+          onClick={() => onOpen(solve)}
+        >
+          {dropped ? <><span className="hidden lg:inline">(</span>{time}<span className="hidden lg:inline">)</span></> : time}
+        </button>
+      </td>
+      <td className="text-muted">
+        {multi ? (multiPointsText(solve) ?? "–") : rolling === null ? formatMean(eventId, null, precision) : (
+          <button type="button" className="link-hover" onClick={() => onOpenAverage(i)} aria-label={`${rollingLabel} ending at solve ${i + 1}`}>
+            {formatMean(eventId, rolling, precision)}
+          </button>
+        )}
+      </td>
+      <td>
+        <div className="flex items-center justify-end gap-1.5">
+        {solve.competition && (
+          <FaTrophy
+            className="text-ink-gold"
+            title={`${solve.competition.competitionName}${solve.competition.status === "live" ? " (live)" : ""}`}
+            aria-label={`Competition attempt: ${solve.competition.competitionName}`}
+          />
+        )}
+        {solve.comment && <span className="text-muted" title={solve.comment} aria-label="Has a comment">“</span>}
+        {sotd && <FaStar className="text-accent" title="Solve of the Day" aria-label="Solve of the Day" />}
+        </div>
+      </td>
+    </tr>
+  );
+});
+
+// Memoized: the timer screen re-renders on every timer phase change, and this needn't.
+export default memo(SolveList);

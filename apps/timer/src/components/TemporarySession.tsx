@@ -3,7 +3,7 @@
 // Temporary sessions: start one for N solves, then merge it into Main or
 // delete it, with a summary if wanted. (Inside timer-core they're branches.)
 
-import { useState } from "react";
+import { memo, useState } from "react";
 import { FaCodeMerge, FaTrashCan } from "react-icons/fa6";
 import { createBranch, extendGoal, mergeBranch, sessionSolves, type TimerSession } from "@bengottschalk/timer-core/sessions";
 import { solveValue, type Solve } from "@bengottschalk/timer-core/solve";
@@ -23,7 +23,7 @@ const now = () => Date.now();
 const plural = (n: number, word: string) => `${n.toLocaleString()} ${word}${n === 1 ? "" : "s"}`;
 
 /** Picks a solve count (or none) and a name, then starts the session and switches to it. */
-export function StartSessionDialog({ open, onClose, main, onStarted }: { open: boolean; onClose: () => void; main: TimerSession; onStarted: (session: TimerSession) => void }) {
+function StartSessionDialogInner({ open, onClose, main, onStarted }: { open: boolean; onClose: () => void; main: TimerSession; onStarted: (session: TimerSession) => void }) {
   const [goal, setGoal] = useState<number | "none" | "custom">(5);
   const [custom, setCustom] = useState("");
   const [name, setName] = useState("");
@@ -85,7 +85,7 @@ interface EndProps {
 }
 
 /** The end of a temporary session: merge into Main, delete, or keep going, with the summary a click away. */
-export function EndSessionDialog({ session, onClose, main, sessions, solves, precision, onEnded, onOpenSolve }: EndProps) {
+function EndSessionDialogInner({ session, onClose, main, sessions, solves, precision, onEnded, onOpenSolve }: EndProps) {
   const [showSummary, setShowSummary] = useState(false);
   const list = session ? sessionSolves(session, sessions, solves) : [];
   const event = timerEvent(main.eventId);
@@ -158,3 +158,7 @@ export function EndSessionDialog({ session, onClose, main, sessions, solves, pre
     </Modal>
   );
 }
+
+export const StartSessionDialog = memo(StartSessionDialogInner);
+
+export const EndSessionDialog = memo(EndSessionDialogInner);

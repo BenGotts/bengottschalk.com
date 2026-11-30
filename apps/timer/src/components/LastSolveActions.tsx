@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useRef, useState } from "react";
+import { memo, useEffect, useRef, useState } from "react";
 import { FaRegComment, FaRegStar, FaStar, FaTrash } from "react-icons/fa6";
 import { timerEvent } from "@bengottschalk/timer-core/events";
 import type { Penalty, Solve } from "@bengottschalk/timer-core/solve";
@@ -36,7 +36,7 @@ const blur = (e: React.MouseEvent<HTMLButtonElement>) => e.currentTarget.blur();
  * DNF, delete (asks first, then offers undo), a comment, and Solve of the Day. Alt+1/2/3, Alt+Z
  * and Alt+S still do the same from the keyboard.
  */
-export default function LastSolveActions({ solve, sotdByEventDay, sotdEnabled, precision }: Props) {
+function LastSolveActions({ solve, sotdByEventDay, sotdEnabled, precision }: Props) {
   const [deleted, setDeleted] = useState<{ solve: Solve; wasSotd: boolean } | null>(null);
   const [commenting, setCommenting] = useState(false);
   const undoTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
@@ -174,3 +174,6 @@ function CommentForm({ initial, onSave }: { initial: string; onSave: (comment: s
     </form>
   );
 }
+
+// Memoized: the timer screen re-renders on every timer phase change, and this needn't.
+export default memo(LastSolveActions);

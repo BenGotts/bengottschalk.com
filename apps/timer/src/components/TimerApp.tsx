@@ -1,17 +1,19 @@
 "use client";
 
-import { Fragment, useCallback, useEffect, useMemo, useState } from "react";
+import { Fragment, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import Link from "next/link";
 import { useLiveQuery } from "dexie-react-hooks";
 import { FaArrowLeft, FaArrowRight, FaChartSimple, FaCodeBranch, FaFlagCheckered, FaGear, FaListUl, FaMobileScreen, FaPen, FaXmark, FaPlus, FaRegCopy, FaStar, FaStopwatch, FaTrophy } from "react-icons/fa6";
 import { timerEvent } from "@bengottschalk/timer-core/events";
-import { acceptsSolves, isMainSession, mainSessionId, reachesGoal, sessionSolves, type TimerSession } from "@bengottschalk/timer-core/sessions";
+import { acceptsSolves, isMainSession, mainSessionId, reachesGoal, sessionSolves, updateSessionSolves, type SessionView, type TimerSession } from "@bengottschalk/timer-core/sessions";
 import { solveValue, type Solve, type TimingMethod } from "@bengottschalk/timer-core/solve";
-import { DEFAULT_AVERAGES, isNewBest, rollingAverages, sessionStats, uniqueSpecs, type AverageSpec } from "@bengottschalk/timer-core/stats";
+import { DEFAULT_AVERAGES, isNewBest, rollingAverages, uniqueSpecs, updateRolling, updateStats, type AverageSpec, type RollingState, type StatsState } from "@bengottschalk/timer-core/stats";
 import { localDate, sotdByEventDay, sotdKey, sotdReplaceQuestion, type SotdDetails, type SotdMark } from "@bengottschalk/timer-core/sotd";
 import type { ParsedTime } from "@bengottschalk/timer-core/time";
 import { TIMER_NAME, WCA_ID as OWNER_WCA_ID } from "@bengottschalk/content/site";
 import { confirmSolveDeletion } from "@/lib/confirm";
+import { useCarriedMemo, updateFiltered, updateMapped, type Mapped } from "@/lib/carry";
+import { useEventSolves } from "@/lib/useEventSolves";
 import { addSolve, db, deleteSolve, ensureMainSession, getMeta, setMeta, setSotd, updateSolve } from "@/lib/db";
 import { colorsForEvent, DEFAULT_STORED, migrateSettings, screenAverageSpecs, settingsForEvent, type StoredSettings } from "@/lib/settings";
 import { generateMultiBlindScrambles } from "@/lib/scrambles";
@@ -117,14 +119,23 @@ export default function TimerApp({ authEnabled }: { authEnabled: boolean }) {
     if (eventId) void ensureMainSession(eventId);
   }, [eventId]);
 
-  const setSettings = (next: StoredSettings) => {
+  // Callbacks handed to the panels and dialogs keep their identity, so a timer phase change (which re-renders
+  // this component) doesn't re-render the solve list, stats and dialogs, which are memoized.
+  const setSettings = useCallback((next: StoredSettings) => {
     setStoredSettings(next);
     void setMeta("settings", next);
-  };
-  const setEventId = (next: string) => {
+  }, []);
+  const setEventId = useCallback((next: string) => {
     setEventIdState(next);
     void setMeta("event", next);
-  };
+  }, []);
+  const closeDialog = useCallback(() => setDialog(null), []);
+  const openImport = useCallback(() => setDialog("import"), []);
+  const openStartTemporary = useCallback(() => setDialog("start-temporary"), []);
+  const openSolveOf = useCallback((solve: Solve) => setOpenSolveId(solve.id), []);
+  const closeSolve = useCallback(() => setOpenSolveId(null), []);
+  const closeAverage = useCallback(() => setAverageView(null), []);
+  const closeEnd = useCallback(() => setEndFor(null), []);
   const selectSession = useCallback((sessionId: string) => {
     setSessionIds((current) => {
       const next = { ...current, [activeEventId]: sessionId };
@@ -134,27 +145,40 @@ export default function TimerApp({ authEnabled }: { authEnabled: boolean }) {
   }, [activeEventId]);
 
   const sessions = useLiveQuery(() => db.sessions.where("eventId").equals(activeEventId).toArray(), [activeEventId]) ?? NO_SESSIONS;
-  const allSolves = useLiveQuery(() => db.solves.where("eventId").equals(activeEventId).toArray(), [activeEventId]) ?? NO_SOLVES;
+  // Kept in memory and patched as solves change, rather than read again after every save (see useEventSolves).
+  const allSolves = useEventSolves(activeEventId);
   const marks = useLiveQuery(() => db.sotdMarks.toArray(), []) ?? NO_MARKS;
 
   const main = sessions.find((s) => s.id === mainSessionId(activeEventId)) ?? null;
   const current: TimerSession | null = sessions.find((s) => s.id === sessionIds[activeEventId] && s.deletedAt === null) ?? main;
 
-  const sessionView = useMemo(() => (current ? sessionSolves(current, sessions, allSolves) : []), [current, sessions, allSolves]);
+  // What's worked out from the solves carries over from last time when a save just added one, so a save costs
+  // the same however many solves there are (anything else, like an edit or a delete, works it all out again).
+  const sessionViewState = useCarriedMemo<SessionView | null>(
+    (previous) => (current ? updateSessionSolves(previous, current, sessions, allSolves) : null),
+    [current, sessions, allSolves],
+  );
+  const sessionView = sessionViewState?.view ?? NO_SOLVES;
   // Competition attempts count in stats like any solve, unless the filter leaves them (or home solves) out.
-  const viewSolves = useMemo(
-    () => (sourceFilter === "all" ? sessionView : sessionView.filter((s) => s.source === sourceFilter)),
+  const filtered = useCarriedMemo<{ filter: SourceFilterValue; mapped: Mapped<Solve, Solve> }>(
+    (previous) => ({
+      filter: sourceFilter,
+      mapped: sourceFilter === "all"
+        ? { from: sessionView, to: sessionView }
+        : updateFiltered(previous?.filter === sourceFilter ? previous.mapped : null, sessionView, (s) => s.source === sourceFilter),
+    }),
     [sessionView, sourceFilter],
   );
+  const viewSolves = filtered.mapped.to;
   // Shortcuts act on the latest solve done here (competition attempts are read-only).
   const lastHomeSolve = useMemo(() => sessionView.findLast((s) => s.source === "home" && s.sessionId === current?.id) ?? null, [sessionView, current]);
-  const values = useMemo(() => viewSolves.map(solveValue), [viewSolves]);
+  const values = useCarriedMemo<Mapped<Solve, number>>((previous) => updateMapped(previous, viewSolves, solveValue), [viewSolves]).to;
   // The averages the timer screen shows (a setting), worked out along with the usual ones.
   const screenSpecs = useMemo(() => screenAverageSpecs(settings, event.format), [settings, event.format]);
-  const stats = useMemo(() => sessionStats(values, uniqueSpecs(DEFAULT_AVERAGES, screenSpecs)), [values, screenSpecs]);
+  const stats = useCarriedMemo<StatsState>((previous) => updateStats(previous, values, uniqueSpecs(DEFAULT_AVERAGES, screenSpecs)), [values, screenSpecs]).stats;
   // The solve list's running average: mo3 for mean-of-3 events, ao5 for the rest.
   const rollingSpec = event.format === "mo3" ? MEAN_OF_3 : AVERAGE_OF_5;
-  const rolling = useMemo(() => rollingAverages(values, rollingSpec), [values, rollingSpec]);
+  const rolling = useCarriedMemo<RollingState>((previous) => updateRolling(previous, values, rollingSpec), [values, rollingSpec]).rolling;
   // Solve of the Day is only for the site owner's account (it feeds their Solve of the Day videos).
   const sotdEnabled = useSignedInWcaId() === OWNER_WCA_ID;
   const sotdMap = useMemo(() => sotdByEventDay(marks), [marks]);
@@ -164,7 +188,9 @@ export default function TimerApp({ authEnabled }: { authEnabled: boolean }) {
   const shownView: MobileView = view === "sotd" && !sotdEnabled ? "solves" : view;
   const shownTab = tab === "sotd" && !sotdEnabled ? "solves" : tab;
 
-  const ownCount = current ? allSolves.filter((s) => s.sessionId === current.id && s.deletedAt === null).length : 0;
+  // A temporary session's own solves, for its goal: a branch shows only its own, so that's its view. (Main has no
+  // goal, so its count isn't needed.)
+  const ownCount = current && !isMainSession(current) ? sessionView.length : 0;
   const writable = current !== null && acceptsSolves(current);
   const scramble = useScramble(activeEventId);
   const lastSolve = viewSolves.at(-1) ?? null;
@@ -179,16 +205,29 @@ export default function TimerApp({ authEnabled }: { authEnabled: boolean }) {
     if (current && reachesGoal(current, ownCount + 1)) setEndFor(current.id);
   }, [event.kind, scramble, current, ownCount]);
 
+  // The scramble a space bar or touch solve started on: the one saved with it, even if the scramble shown changes.
+  const startedScramble = useRef<string | null>(null);
+  const onStart = useCallback(() => {
+    startedScramble.current = scrambleText;
+  }, [scrambleText]);
+
   const onFinish = useCallback((finished: FinishedSolve) => {
-    if (!current || !scrambleText) return;
+    // A phone's solve started on the scramble shown when it began (the phone can't start without one).
+    const solved = finished.timing === "phone-pads" ? scrambleText : startedScramble.current ?? scrambleText;
+    startedScramble.current = null;
+    if (!current || !solved) return;
     if (event.kind === "multi-blind") {
       setPendingMulti(finished);
       return;
     }
-    void save({ eventId: activeEventId, sessionId: current.id, ...finished, scramble: scrambleText, fmc: null, multi: null, entry: "timer" });
+    void save({ eventId: activeEventId, sessionId: current.id, ...finished, scramble: solved, fmc: null, multi: null, entry: "timer" });
   }, [activeEventId, current, event.kind, save, scrambleText]);
 
   const timerReady = usesTimer && writable && scrambleText !== null && pendingMulti === null;
+  // Right after a save the next scramble can take a moment. The space bar and touch keep listening meanwhile (a
+  // hold begun then starts once the scramble is there); only with no scramble coming (Multi-Blind's not made yet,
+  // or making one failed) are they off, leaving the space bar to the page's buttons.
+  const scrambleComing = event.kind === "multi-blind" ? mbldScrambles !== null : scramble.error === null;
   // A phone used as stackmat pads: it times the solve and its result is saved like any other.
   const pad = usePhonePad({
     state: {
@@ -211,11 +250,13 @@ export default function TimerApp({ authEnabled }: { authEnabled: boolean }) {
   const [declinedInvite, setDeclinedInvite] = useState<string | null>(null);
   const shownInvite = invite && invite.code !== declinedInvite ? invite : null;
   const timer = useTimer({
-    enabled: timerReady && !pad.busy && dialog === null && openSolveId === null && averageView === null,
+    enabled: usesTimer && writable && scrambleComing && pendingMulti === null && !pad.busy && dialog === null && openSolveId === null && averageView === null,
+    canStart: scrambleText !== null,
     inspection: settings.inspection && event.inspection,
     holdMs: settings.holdMs,
     memoSplit: settings.bldMemoSplit && event.blindfolded,
     voice: settings.inspectionVoice,
+    onStart,
     onFinish,
   });
   // While the phone is mid-solve, the screen shows its phase and time instead of the space bar's.
@@ -301,10 +342,10 @@ export default function TimerApp({ authEnabled }: { authEnabled: boolean }) {
     return () => window.removeEventListener("keydown", onKey);
   }, [phase, padBusy, padCancel, lastHomeSolve, sotdMap, sotdEnabled, scramble, settings.precision]);
 
-  const openSolve = allSolves.find((s) => s.id === openSolveId) ?? null;
+  const openSolve = useMemo(() => (openSolveId === null ? null : allSolves.find((s) => s.id === openSolveId) ?? null), [allSolves, openSolveId]);
   const openSolveReadOnly = openSolve ? !sessions.some((s) => s.id === openSolve.sessionId && acceptsSolves(s)) : true;
 
-  const sotdDetails = (solve: Solve): SotdDetails => {
+  const sotdDetails = useCallback((solve: Solve): SotdDetails => {
     const session = sessions.find((s) => s.id === solve.sessionId);
     const viewOf = session && session.status === "merged" && main ? main : session;
     const list = viewOf ? sessionSolves(viewOf, sessions, allSolves) : [solve];
@@ -317,32 +358,45 @@ export default function TimerApp({ authEnabled }: { authEnabled: boolean }) {
       wasPersonalBest: isNewBest(upTo),
       sessionName: `${event.name} · ${session && !isMainSession(session) ? session.name : "Main"}`,
     };
-  };
+  }, [sessions, main, allSolves, event.name]);
 
-  const openFromSotd = (solve: Solve) => {
+  const openFromSotd = useCallback((solve: Solve) => {
     if (solve.eventId !== activeEventId) setEventId(solve.eventId);
     setView("solves");
     setOpenSolveId(solve.id);
-  };
+  }, [activeEventId, setEventId]);
 
-  const openAverage = (spec: AverageSpec, end: number) => setAverageView({ spec, end });
-  const openSolveAt = (index: number) => {
+  const openAverage = useCallback((spec: AverageSpec, end: number) => setAverageView({ spec, end }), []);
+  const openRollingAverage = useCallback((end: number) => setAverageView({ spec: rollingSpec, end }), [rollingSpec]);
+  const openSolveAt = useCallback((index: number) => {
     const solve = viewSolves[index];
     if (solve) setOpenSolveId(solve.id);
-  };
+  }, [viewSolves]);
   // The buttons under the time act on the solve the time shows, when it was done here.
   const actionSolve = lastSolve && lastSolve.id === lastHomeSolve?.id && writable ? lastSolve : null;
 
   const lastResult = lastSolve ? formatSolve(lastSolve, settings.precision) : null;
-  const newBest = phase === "idle" && isNewBest(values);
+  // isNewBest(values), from the stats: the best single is the latest (ties keep the earlier one as best).
+  const bestSingle = stats.count >= 2 && stats.bestIndex === stats.count - 1;
+  const newBest = phase === "idle" && bestSingle;
   const goalReached = current && !isMainSession(current) && current.status === "active" && current.goal !== null && ownCount >= current.goal;
   const temporary = current && !isMainSession(current) ? current : null;
   // Never in the middle of a solve: it waits until the timer is idle again.
   const endOpen = temporary !== null && endFor === temporary.id && temporary.status === "active" && phase === "idle";
-  const backToMain = () => {
+  const backToMain = useCallback(() => {
     setEndFor(null);
     if (main) selectSession(main.id);
-  };
+  }, [main, selectSession]);
+  const onStartedTemporary = useCallback((session: TimerSession) => {
+    setDialog(null);
+    selectSession(session.id);
+  }, [selectSession]);
+  const { setCustom: setCustomScramble } = scramble;
+  const applyCustomScramble = useCallback((text: string) => {
+    setCustomScramble(text);
+    setDialog(null);
+  }, [setCustomScramble]);
+  const scheme = useMemo(() => colorsFor(activeEventId), [colorsFor, activeEventId]);
 
   if (eventId === null) return <div className="min-h-dvh" />;
 
@@ -449,7 +503,7 @@ export default function TimerApp({ authEnabled }: { authEnabled: boolean }) {
               is cut off, and tapping it opens the full scramble. */}
           {event.kind !== "fewest-moves" && <section className={`focus-fade flex max-h-[30dvh] min-h-20 min-w-0 shrink flex-col px-4 pt-3 text-center short-phone:max-h-none short-phone:flex-1 short-phone:pr-2 lg:max-h-none ${event.kind === "multi-blind" ? "overflow-y-auto" : ""}`} aria-label="Scramble">
             {event.kind === "multi-blind" ? (
-              <MultiBlindSetup cubes={mbldCubes} onCubesChange={setMbldCubes} scrambles={mbldScrambles} generating={mbldGenerating} onGenerate={() => void makeMultiScrambles()} scheme={colorsFor(activeEventId)} />
+              <MultiBlindSetup cubes={mbldCubes} onCubesChange={setMbldCubes} scrambles={mbldScrambles} generating={mbldGenerating} onGenerate={() => void makeMultiScrambles()} scheme={scheme} />
             ) : (
               <>
                 {/* The buttons sit above the scramble, so they stay put whatever its length. */}
@@ -556,8 +610,8 @@ export default function TimerApp({ authEnabled }: { authEnabled: boolean }) {
               rollingLabel={event.format === "mo3" ? "mo3" : "ao5"}
               sotdSolveIds={sotdSolveIds}
               precision={settings.precision}
-              onOpen={(s) => setOpenSolveId(s.id)}
-              onOpenAverage={(end) => openAverage(rollingSpec, end)}
+              onOpen={openSolveOf}
+              onOpenAverage={openRollingAverage}
             />
           </div>
           <div className={`min-h-0 flex-1 overflow-y-auto ${shownView === "sotd" ? "block" : "hidden"} ${shownTab === "sotd" ? "lg:block" : "lg:hidden"}`} role="tabpanel">
@@ -570,7 +624,7 @@ export default function TimerApp({ authEnabled }: { authEnabled: boolean }) {
         {shownView === "settings" && (
           <section className="focus-fade relative min-h-0 flex-1 overflow-y-auto overscroll-contain px-4 pt-4 pb-6 lg:hidden" aria-labelledby="settings-heading">
             <h2 id="settings-heading" className="mb-4 text-lg font-semibold">Settings</h2>
-            <SettingsPanel stored={storedSettings} eventId={activeEventId} onChange={setSettings} onImportCsTimer={() => setDialog("import")} authEnabled={authEnabled} />
+            <SettingsPanel stored={storedSettings} eventId={activeEventId} onChange={setSettings} onImportCsTimer={openImport} authEnabled={authEnabled} />
           </section>
         )}
       </div>
@@ -593,38 +647,35 @@ export default function TimerApp({ authEnabled }: { authEnabled: boolean }) {
       {main && current && (
         <SessionsDialog
           open={dialog === "sessions"}
-          onClose={() => setDialog(null)}
+          onClose={closeDialog}
           main={main}
           sessions={sessions}
           solves={allSolves}
           currentId={current.id}
           onSelect={selectSession}
           precision={settings.precision}
-          onStartTemporary={() => setDialog("start-temporary")}
-          onOpenSolve={(s) => setOpenSolveId(s.id)}
+          onStartTemporary={openStartTemporary}
+          onOpenSolve={openSolveOf}
         />
       )}
       {main && (
         <StartSessionDialog
           open={dialog === "start-temporary"}
-          onClose={() => setDialog(null)}
+          onClose={closeDialog}
           main={main}
-          onStarted={(session) => {
-            setDialog(null);
-            selectSession(session.id);
-          }}
+          onStarted={onStartedTemporary}
         />
       )}
       {main && (
         <EndSessionDialog
           session={endOpen ? temporary : null}
-          onClose={() => setEndFor(null)}
+          onClose={closeEnd}
           main={main}
           sessions={sessions}
           solves={allSolves}
           precision={settings.precision}
           onEnded={backToMain}
-          onOpenSolve={(s) => setOpenSolveId(s.id)}
+          onOpenSolve={openSolveOf}
         />
       )}
       {current && dialog === "summary" && (
@@ -638,8 +689,8 @@ export default function TimerApp({ authEnabled }: { authEnabled: boolean }) {
           onOpenSolve={(s) => setOpenSolveId(s.id)}
         />
       )}
-      <SettingsDialog open={dialog === "settings"} onClose={() => setDialog(null)} stored={storedSettings} eventId={activeEventId} onChange={setSettings} onImportCsTimer={() => setDialog("import")} authEnabled={authEnabled} />
-      <ImportDialog open={dialog === "import"} onClose={() => setDialog(null)} />
+      <SettingsDialog open={dialog === "settings"} onClose={closeDialog} stored={storedSettings} eventId={activeEventId} onChange={setSettings} onImportCsTimer={openImport} authEnabled={authEnabled} />
+      <ImportDialog open={dialog === "import"} onClose={closeDialog} />
       <PhonePadDialog open={dialog === "phone"} onClose={() => setDialog(null)} pad={pad} />
       {authEnabled && (
         <>
@@ -647,16 +698,13 @@ export default function TimerApp({ authEnabled }: { authEnabled: boolean }) {
           <UnsyncedSolvesDialog />
         </>
       )}
-      <AverageDialog view={averageView} onClose={() => setAverageView(null)} eventId={activeEventId} solves={viewSolves} precision={settings.precision} onOpenSolve={(s) => setOpenSolveId(s.id)} />
+      <AverageDialog view={averageView} onClose={closeAverage} eventId={activeEventId} solves={viewSolves} precision={settings.precision} onOpenSolve={openSolveOf} />
       <CustomScrambleDialog
         open={dialog === "custom-scramble"}
         eventId={activeEventId}
-        scheme={colorsFor(activeEventId)}
-        onClose={() => setDialog(null)}
-        onUse={(text) => {
-          scramble.setCustom(text);
-          setDialog(null);
-        }}
+        scheme={scheme}
+        onClose={closeDialog}
+        onUse={applyCustomScramble}
       />
       <Modal open={dialog === "scramble"} onClose={() => setDialog(null)} title="Scramble" wide>
         {/* The full scramble, then its picture: opened from a cut-off scramble or from the picture. */}
@@ -673,7 +721,7 @@ export default function TimerApp({ authEnabled }: { authEnabled: boolean }) {
       </Modal>
       {/* Opens above whichever dialog asked (native dialogs stack in the order they open). */}
       <ConfirmDialog />
-      <SolveDialog solve={openSolve} onClose={() => setOpenSolveId(null)} precision={settings.precision} sotdByEventDay={sotdMap} sotdEnabled={sotdEnabled} sotdDetails={sotdDetails} readOnly={openSolveReadOnly} colorsFor={colorsFor} />
+      <SolveDialog solve={openSolve} onClose={closeSolve} precision={settings.precision} sotdByEventDay={sotdMap} sotdEnabled={sotdEnabled} sotdDetails={sotdDetails} readOnly={openSolveReadOnly} colorsFor={colorsFor} />
       <Modal open={pendingMulti !== null} onClose={() => setPendingMulti(null)} title="How many did you solve?">
         <MultiResultForm attempted={mbldScrambles?.length ?? 0} onSave={saveMulti} />
       </Modal>
