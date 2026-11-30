@@ -1,6 +1,6 @@
 "use client";
 
-import { Fragment, useCallback, useEffect, useMemo, useState } from "react";
+import { Fragment, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import Link from "next/link";
 import { useLiveQuery } from "dexie-react-hooks";
 import { FaArrowLeft, FaArrowRight, FaChartSimple, FaCodeBranch, FaFlagCheckered, FaGear, FaListUl, FaMobileScreen, FaPen, FaXmark, FaPlus, FaRegCopy, FaStar, FaStopwatch, FaTrophy } from "react-icons/fa6";
@@ -176,16 +176,29 @@ export default function TimerApp({ authEnabled }: { authEnabled: boolean }) {
     if (current && reachesGoal(current, ownCount + 1)) setEndFor(current.id);
   }, [event.kind, scramble, current, ownCount]);
 
+  // The scramble a space bar or touch solve started on: the one saved with it, even if the scramble shown changes.
+  const startedScramble = useRef<string | null>(null);
+  const onStart = useCallback(() => {
+    startedScramble.current = scrambleText;
+  }, [scrambleText]);
+
   const onFinish = useCallback((finished: FinishedSolve) => {
-    if (!current || !scrambleText) return;
+    // A phone's solve started on the scramble shown when it began (the phone can't start without one).
+    const solved = finished.timing === "phone-pads" ? scrambleText : startedScramble.current ?? scrambleText;
+    startedScramble.current = null;
+    if (!current || !solved) return;
     if (event.kind === "multi-blind") {
       setPendingMulti(finished);
       return;
     }
-    void save({ eventId: activeEventId, sessionId: current.id, ...finished, scramble: scrambleText, fmc: null, multi: null, entry: "timer" });
+    void save({ eventId: activeEventId, sessionId: current.id, ...finished, scramble: solved, fmc: null, multi: null, entry: "timer" });
   }, [activeEventId, current, event.kind, save, scrambleText]);
 
   const timerReady = usesTimer && writable && scrambleText !== null && pendingMulti === null;
+  // Right after a save the next scramble can take a moment. The space bar and touch keep listening meanwhile (a
+  // hold begun then starts once the scramble is there); only with no scramble coming (Multi-Blind's not made yet,
+  // or making one failed) are they off, leaving the space bar to the page's buttons.
+  const scrambleComing = event.kind === "multi-blind" ? mbldScrambles !== null : scramble.error === null;
   // A phone used as stackmat pads: it times the solve and its result is saved like any other.
   const pad = usePhonePad({
     state: {
@@ -208,11 +221,13 @@ export default function TimerApp({ authEnabled }: { authEnabled: boolean }) {
   const [declinedInvite, setDeclinedInvite] = useState<string | null>(null);
   const shownInvite = invite && invite.code !== declinedInvite ? invite : null;
   const timer = useTimer({
-    enabled: timerReady && !pad.busy && dialog === null && openSolveId === null && averageView === null,
+    enabled: usesTimer && writable && scrambleComing && pendingMulti === null && !pad.busy && dialog === null && openSolveId === null && averageView === null,
+    canStart: scrambleText !== null,
     inspection: settings.inspection && event.inspection,
     holdMs: settings.holdMs,
     memoSplit: settings.bldMemoSplit && event.blindfolded,
     voice: settings.inspectionVoice,
+    onStart,
     onFinish,
   });
   // While the phone is mid-solve, the screen shows its phase and time instead of the space bar's.

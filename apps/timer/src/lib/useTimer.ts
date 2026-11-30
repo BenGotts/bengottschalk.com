@@ -12,8 +12,14 @@
 // touch or pen on the timer); any key, click or touch stops a running solve.
 // The space bar always belongs to the timer, even when a button or the event
 // menu has focus, unless the person is typing in a text field.
+//
+// A solve only starts with a scramble to do (`canStart`), but a hold can begin
+// without one: right after a solve is saved the next scramble can take a moment,
+// and a hold begun then starts the solve if the scramble is there by the time
+// the key or finger lets go. On a touch screen only the first finger down
+// counts; others that land during a hold are ignored.
 
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
 import { inspectionPenalty } from "@bengottschalk/timer-core/pad";
 import type { Penalty, TimingMethod } from "@bengottschalk/timer-core/solve";
 
@@ -33,11 +39,16 @@ export interface FinishedSolve {
 export type StartMethod = Extract<TimingMethod, "keyboard" | "touch" | "phone-pads">;
 
 interface Options {
+  /** Whether the timer takes input at all (not while a dialog is open, say). */
   enabled: boolean;
+  /** Whether there's a scramble to solve: inspection and solves only start then. */
+  canStart: boolean;
   inspection: boolean;
   holdMs: number;
   memoSplit: boolean;
   voice: boolean;
+  /** Called the moment a solve starts (so the caller can note the scramble it started on). */
+  onStart?: () => void;
   onFinish: (solve: FinishedSolve) => void;
 }
 
@@ -75,7 +86,7 @@ function speak(text: string) {
   }
 }
 
-export function useTimer({ enabled, inspection, holdMs, memoSplit, voice, onFinish }: Options) {
+export function useTimer({ enabled, canStart, inspection, holdMs, memoSplit, voice, onStart, onFinish }: Options) {
   const [phase, setPhase] = useState<TimerPhase>("idle");
   const phaseRef = useRef<TimerPhase>("idle");
   const startRef = useRef(0);
@@ -91,10 +102,11 @@ export function useTimer({ enabled, inspection, holdMs, memoSplit, voice, onFini
   const [inspectionStartedAt, setInspectionStartedAt] = useState<number | null>(null);
   const [memoMs, setMemoMs] = useState<number | null>(null);
   // The latest options, read by the input handlers without re-binding them.
-  const optionsRef = useRef({ inspection, holdMs, memoSplit, voice, onFinish });
-  useEffect(() => {
-    optionsRef.current = { inspection, holdMs, memoSplit, voice, onFinish };
-  }, [inspection, holdMs, memoSplit, voice, onFinish]);
+  // Updated before the browser can send more input, so a release always sees the scramble on screen.
+  const optionsRef = useRef({ canStart, inspection, holdMs, memoSplit, voice, onStart, onFinish });
+  useLayoutEffect(() => {
+    optionsRef.current = { canStart, inspection, holdMs, memoSplit, voice, onStart, onFinish };
+  }, [canStart, inspection, holdMs, memoSplit, voice, onStart, onFinish]);
 
   const go = useCallback((next: TimerPhase) => {
     phaseRef.current = next;
@@ -157,18 +169,21 @@ export function useTimer({ enabled, inspection, holdMs, memoSplit, voice, onFini
     holdStartRef.current = time;
     clearHold();
     holdTimer.current = setTimeout(() => {
-      if (phaseRef.current === "holding") go("ready");
+      // Without a scramble yet the hold stays red; it turns green when one comes (see below).
+      if (phaseRef.current === "holding" && optionsRef.current.canStart) go("ready");
     }, optionsRef.current.holdMs);
   }, [go, clearHold, clearCallouts]);
 
   const release = useCallback((time: number, method: StartMethod) => {
     // Whether the hold was long enough goes by the events' own times, not the hold timer: a busy page can
     // handle the release before the overdue timer has fired (or only after it fired, for a short hold).
+    // And a solve needs a scramble: a hold let go before the next one came goes back to waiting.
+    const options = optionsRef.current;
     let current = phaseRef.current;
-    if (current === "holding" || current === "ready") current = time - holdStartRef.current >= optionsRef.current.holdMs ? "ready" : "holding";
+    if (current === "holding" || current === "ready") current = options.canStart && time - holdStartRef.current >= options.holdMs ? "ready" : "holding";
     clearHold();
-    if (current === "idle" && optionsRef.current.inspection) {
-      beginInspection(time);
+    if (current === "idle" && options.inspection) {
+      if (options.canStart) beginInspection(time);
     } else if (current === "holding") {
       go(inspectionStartRef.current === null ? "idle" : "inspecting");
     } else if (current === "ready") {
@@ -180,12 +195,19 @@ export function useTimer({ enabled, inspection, holdMs, memoSplit, voice, onFini
       setMemoMs(null);
       setStartedAt(time);
       go("running");
+      optionsRef.current.onStart?.();
     } else if (current === "stopped") {
       inspectionStartRef.current = null;
       setInspectionStartedAt(null);
       go("idle");
     }
   }, [beginInspection, go, clearHold, clearCallouts]);
+
+  /** Ends a hold without starting anything (back to idle, or to inspection). */
+  const disarm = useCallback(() => {
+    clearHold();
+    if (phaseRef.current === "holding" || phaseRef.current === "ready") go(inspectionStartRef.current === null ? "idle" : "inspecting");
+  }, [go, clearHold]);
 
   /** Stops inspection or a solve without saving anything. */
   const cancel = useCallback(() => {
@@ -196,8 +218,23 @@ export function useTimer({ enabled, inspection, holdMs, memoSplit, voice, onFini
     go("idle");
   }, [go, clearHold, clearCallouts]);
 
+  // A scramble that comes during a hold that's already long enough: ready to go.
   useEffect(() => {
-    if (!enabled) return undefined;
+    if (canStart && phaseRef.current === "holding" && performance.now() - holdStartRef.current >= optionsRef.current.holdMs) go("ready");
+  }, [canStart, go]);
+
+  useEffect(() => {
+    if (!enabled) {
+      // The release of a press in progress won't reach the timer now: don't leave it armed, or stuck on a stopped solve.
+      pointerRef.current = null;
+      disarm();
+      if (phaseRef.current === "stopped") {
+        inspectionStartRef.current = null;
+        setInspectionStartedAt(null);
+        go("idle");
+      }
+      return undefined;
+    }
     const isSpace = (e: KeyboardEvent) => e.code === "Space";
     const typing = (e: Event) => isTextEntry(e.target);
     const dialogOpen = () => document.querySelector("dialog[open]") !== null;
@@ -235,10 +272,7 @@ export function useTimer({ enabled, inspection, holdMs, memoSplit, voice, onFini
       }
     };
     // Switching away mid-press loses the key release: don't leave the timer armed.
-    const onBlur = () => {
-      clearHold();
-      if (phaseRef.current === "holding" || phaseRef.current === "ready") go(inspectionStartRef.current === null ? "idle" : "inspecting");
-    };
+    const onBlur = disarm;
     window.addEventListener("keydown", onKeyDown);
     window.addEventListener("keyup", onKeyUp);
     window.addEventListener("blur", onBlur);
@@ -247,7 +281,7 @@ export function useTimer({ enabled, inspection, holdMs, memoSplit, voice, onFini
       window.removeEventListener("keyup", onKeyUp);
       window.removeEventListener("blur", onBlur);
     };
-  }, [enabled, press, release, cancel, clearHold, go]);
+  }, [enabled, press, release, cancel, disarm, go]);
 
   // Stop hold and callout timers if the component goes away mid-solve.
   useEffect(() => () => {
@@ -289,6 +323,9 @@ export function useTimer({ enabled, inspection, holdMs, memoSplit, voice, onFini
       if (onControl && !running) return;
       // Nor do touches on the stats cards and other areas marked off from the timer (they only stop a running solve).
       if (!running && e.target instanceof Element && e.target.closest("[data-timer-ignore]")) return;
+      // Only the first finger down counts: another landing mid-hold (or while the stopping finger is still down) is
+      // ignored, so the solve starts when the first one lifts. Any touch still stops a running solve.
+      if (pointerRef.current !== null && !running) return;
       pointerRef.current = e.pointerId;
       // This touch stops the solve: its click (sent after the finger lifts) mustn't reach a button.
       if (running) swallowClickRef.current = { until: Number.POSITIVE_INFINITY };
@@ -305,9 +342,10 @@ export function useTimer({ enabled, inspection, holdMs, memoSplit, voice, onFini
       // Only touch and pen start solves (a mouse click only stops one).
       if (enabled) release(e.timeStamp, "touch");
     },
-    onPointerCancel: () => {
+    onPointerCancel: (e: React.PointerEvent) => {
+      if (pointerRef.current !== e.pointerId) return;
       pointerRef.current = null;
-      if (phaseRef.current === "holding" || phaseRef.current === "ready") go(inspectionStartRef.current === null ? "idle" : "inspecting");
+      disarm();
     },
   };
 
