@@ -5,13 +5,15 @@ import Link from "next/link";
 import { useLiveQuery } from "dexie-react-hooks";
 import { FaArrowLeft, FaArrowRight, FaChartSimple, FaCodeBranch, FaFlagCheckered, FaGear, FaListUl, FaMobileScreen, FaPen, FaXmark, FaPlus, FaRegCopy, FaStar, FaStopwatch, FaTrophy } from "react-icons/fa6";
 import { timerEvent } from "@bengottschalk/timer-core/events";
-import { acceptsSolves, isMainSession, mainSessionId, reachesGoal, sessionSolves, type TimerSession } from "@bengottschalk/timer-core/sessions";
+import { acceptsSolves, isMainSession, mainSessionId, reachesGoal, sessionSolves, updateSessionSolves, type SessionView, type TimerSession } from "@bengottschalk/timer-core/sessions";
 import { solveValue, type Solve, type TimingMethod } from "@bengottschalk/timer-core/solve";
-import { DEFAULT_AVERAGES, isNewBest, rollingAverages, sessionStats, uniqueSpecs, type AverageSpec } from "@bengottschalk/timer-core/stats";
+import { DEFAULT_AVERAGES, isNewBest, rollingAverages, uniqueSpecs, updateRolling, updateStats, type AverageSpec, type RollingState, type StatsState } from "@bengottschalk/timer-core/stats";
 import { localDate, sotdByEventDay, sotdKey, sotdReplaceQuestion, type SotdDetails, type SotdMark } from "@bengottschalk/timer-core/sotd";
 import type { ParsedTime } from "@bengottschalk/timer-core/time";
 import { TIMER_NAME, WCA_ID as OWNER_WCA_ID } from "@bengottschalk/content/site";
 import { confirmSolveDeletion } from "@/lib/confirm";
+import { useCarriedMemo, updateFiltered, updateMapped, type Mapped } from "@/lib/carry";
+import { useEventSolves } from "@/lib/useEventSolves";
 import { addSolve, db, deleteSolve, ensureMainSession, getMeta, setMeta, setSotd, updateSolve } from "@/lib/db";
 import { colorsForEvent, DEFAULT_STORED, migrateSettings, screenAverageSpecs, settingsForEvent, type StoredSettings } from "@/lib/settings";
 import { generateMultiBlindScrambles } from "@/lib/scrambles";
@@ -143,27 +145,40 @@ export default function TimerApp({ authEnabled }: { authEnabled: boolean }) {
   }, [activeEventId]);
 
   const sessions = useLiveQuery(() => db.sessions.where("eventId").equals(activeEventId).toArray(), [activeEventId]) ?? NO_SESSIONS;
-  const allSolves = useLiveQuery(() => db.solves.where("eventId").equals(activeEventId).toArray(), [activeEventId]) ?? NO_SOLVES;
+  // Kept in memory and patched as solves change, rather than read again after every save (see useEventSolves).
+  const allSolves = useEventSolves(activeEventId);
   const marks = useLiveQuery(() => db.sotdMarks.toArray(), []) ?? NO_MARKS;
 
   const main = sessions.find((s) => s.id === mainSessionId(activeEventId)) ?? null;
   const current: TimerSession | null = sessions.find((s) => s.id === sessionIds[activeEventId] && s.deletedAt === null) ?? main;
 
-  const sessionView = useMemo(() => (current ? sessionSolves(current, sessions, allSolves) : []), [current, sessions, allSolves]);
+  // What's worked out from the solves carries over from last time when a save just added one, so a save costs
+  // the same however many solves there are (anything else, like an edit or a delete, works it all out again).
+  const sessionViewState = useCarriedMemo<SessionView | null>(
+    (previous) => (current ? updateSessionSolves(previous, current, sessions, allSolves) : null),
+    [current, sessions, allSolves],
+  );
+  const sessionView = sessionViewState?.view ?? NO_SOLVES;
   // Competition attempts count in stats like any solve, unless the filter leaves them (or home solves) out.
-  const viewSolves = useMemo(
-    () => (sourceFilter === "all" ? sessionView : sessionView.filter((s) => s.source === sourceFilter)),
+  const filtered = useCarriedMemo<{ filter: SourceFilterValue; mapped: Mapped<Solve, Solve> }>(
+    (previous) => ({
+      filter: sourceFilter,
+      mapped: sourceFilter === "all"
+        ? { from: sessionView, to: sessionView }
+        : updateFiltered(previous?.filter === sourceFilter ? previous.mapped : null, sessionView, (s) => s.source === sourceFilter),
+    }),
     [sessionView, sourceFilter],
   );
+  const viewSolves = filtered.mapped.to;
   // Shortcuts act on the latest solve done here (competition attempts are read-only).
   const lastHomeSolve = useMemo(() => sessionView.findLast((s) => s.source === "home" && s.sessionId === current?.id) ?? null, [sessionView, current]);
-  const values = useMemo(() => viewSolves.map(solveValue), [viewSolves]);
+  const values = useCarriedMemo<Mapped<Solve, number>>((previous) => updateMapped(previous, viewSolves, solveValue), [viewSolves]).to;
   // The averages the timer screen shows (a setting), worked out along with the usual ones.
   const screenSpecs = useMemo(() => screenAverageSpecs(settings, event.format), [settings, event.format]);
-  const stats = useMemo(() => sessionStats(values, uniqueSpecs(DEFAULT_AVERAGES, screenSpecs)), [values, screenSpecs]);
+  const stats = useCarriedMemo<StatsState>((previous) => updateStats(previous, values, uniqueSpecs(DEFAULT_AVERAGES, screenSpecs)), [values, screenSpecs]).stats;
   // The solve list's running average: mo3 for mean-of-3 events, ao5 for the rest.
   const rollingSpec = event.format === "mo3" ? MEAN_OF_3 : AVERAGE_OF_5;
-  const rolling = useMemo(() => rollingAverages(values, rollingSpec), [values, rollingSpec]);
+  const rolling = useCarriedMemo<RollingState>((previous) => updateRolling(previous, values, rollingSpec), [values, rollingSpec]).rolling;
   // Solve of the Day is only for the site owner's account (it feeds their Solve of the Day videos).
   const sotdEnabled = useSignedInWcaId() === OWNER_WCA_ID;
   const sotdMap = useMemo(() => sotdByEventDay(marks), [marks]);
@@ -173,7 +188,9 @@ export default function TimerApp({ authEnabled }: { authEnabled: boolean }) {
   const shownView: MobileView = view === "sotd" && !sotdEnabled ? "solves" : view;
   const shownTab = tab === "sotd" && !sotdEnabled ? "solves" : tab;
 
-  const ownCount = useMemo(() => (current ? allSolves.filter((s) => s.sessionId === current.id && s.deletedAt === null).length : 0), [current, allSolves]);
+  // A temporary session's own solves, for its goal: a branch shows only its own, so that's its view. (Main has no
+  // goal, so its count isn't needed.)
+  const ownCount = current && !isMainSession(current) ? sessionView.length : 0;
   const writable = current !== null && acceptsSolves(current);
   const scramble = useScramble(activeEventId);
   const lastSolve = viewSolves.at(-1) ?? null;
@@ -325,7 +342,7 @@ export default function TimerApp({ authEnabled }: { authEnabled: boolean }) {
     return () => window.removeEventListener("keydown", onKey);
   }, [phase, padBusy, padCancel, lastHomeSolve, sotdMap, sotdEnabled, scramble, settings.precision]);
 
-  const openSolve = useMemo(() => allSolves.find((s) => s.id === openSolveId) ?? null, [allSolves, openSolveId]);
+  const openSolve = useMemo(() => (openSolveId === null ? null : allSolves.find((s) => s.id === openSolveId) ?? null), [allSolves, openSolveId]);
   const openSolveReadOnly = openSolve ? !sessions.some((s) => s.id === openSolve.sessionId && acceptsSolves(s)) : true;
 
   const sotdDetails = useCallback((solve: Solve): SotdDetails => {
@@ -359,7 +376,8 @@ export default function TimerApp({ authEnabled }: { authEnabled: boolean }) {
   const actionSolve = lastSolve && lastSolve.id === lastHomeSolve?.id && writable ? lastSolve : null;
 
   const lastResult = lastSolve ? formatSolve(lastSolve, settings.precision) : null;
-  const bestSingle = useMemo(() => isNewBest(values), [values]);
+  // isNewBest(values), from the stats: the best single is the latest (ties keep the earlier one as best).
+  const bestSingle = stats.count >= 2 && stats.bestIndex === stats.count - 1;
   const newBest = phase === "idle" && bestSingle;
   const goalReached = current && !isMainSession(current) && current.status === "active" && current.goal !== null && ownCount >= current.goal;
   const temporary = current && !isMainSession(current) ? current : null;

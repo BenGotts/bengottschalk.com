@@ -137,3 +137,30 @@ export function branchesOf(main: TimerSession, sessions: readonly TimerSession[]
     .filter((session) => session.parentId === main.id && session.deletedAt === null)
     .toSorted((a, b) => rank[a.status] - rank[b.status] || b.createdAt - a.createdAt);
 }
+
+/** A session's solves (`view`) as worked out from `solves`, kept to update when solves are added. */
+export interface SessionView {
+  session: TimerSession;
+  sessions: readonly TimerSession[];
+  solves: readonly Solve[];
+  view: Solve[];
+}
+
+/**
+ * `sessionSolves(session, sessions, solves)`, carrying over `previous` when
+ * the session and sessions are the same and `solves` only adds solves to the
+ * end of the ones it was worked out from, all done after the view's last (as
+ * saving one does). Then only the new solves are looked at; anything else
+ * works the view out again.
+ */
+export function updateSessionSolves(previous: SessionView | null, session: TimerSession, sessions: readonly TimerSession[], solves: readonly Solve[]): SessionView {
+  const full = (): SessionView => ({ session, sessions, solves, view: sessionSolves(session, sessions, solves) });
+  if (!previous || previous.session !== session || previous.sessions !== sessions || solves.length < previous.solves.length) return full();
+  for (let i = 0; i < previous.solves.length; i++) if (previous.solves[i] !== solves[i]) return full();
+  if (solves.length === previous.solves.length) return previous;
+  // Which of the new solves the session shows (sessionSolves on just them, with the same sessions).
+  const added = sessionSolves(session, sessions, solves.slice(previous.solves.length));
+  const last = previous.view.at(-1);
+  if (added.length > 0 && last && bySolveOrder(last, added[0]) >= 0) return full();
+  return { session, sessions, solves, view: added.length === 0 ? previous.view : previous.view.concat(added) };
+}
