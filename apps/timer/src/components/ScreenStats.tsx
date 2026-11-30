@@ -1,9 +1,11 @@
 "use client";
 
+import { FaFire } from "react-icons/fa6";
 import type { EventFormat } from "@bengottschalk/timer-core/events";
 import { multiBlindStats } from "@bengottschalk/timer-core/multi";
 import { solveValue, type Solve } from "@bengottschalk/timer-core/solve";
 import { averageBreakdown, averageLabel, type AverageSpec, type SessionStats } from "@bengottschalk/timer-core/stats";
+import type { Streaks } from "@bengottschalk/timer-core/streaks";
 import type { Precision } from "@bengottschalk/timer-core/time";
 import { formatMean, formatMultiResult, formatSolve, multiPointsText } from "@/lib/format";
 
@@ -16,6 +18,8 @@ interface Props {
   /** The solves the stats are worked out from, oldest first. */
   solves: Solve[];
   precision: Precision;
+  /** The event's practice streaks (the flame shows the current one). */
+  streak: Streaks;
   /** Opens the solves in an average ending at `end`. */
   onOpenAverage: (spec: AverageSpec, end: number) => void;
   /** Opens one solve by its index. */
@@ -32,9 +36,11 @@ const recentSpec = (format: EventFormat): AverageSpec => (format === "mo3" ? { k
  * mo3 events (a mean drops nothing, so no brackets). A time opens its solve,
  * the heading opens the ao5 or mo3. Beside them, the averages chosen in
  * settings and the mean with their bests. Multi-Blind has no averages: its
- * last five, then its best result, points and successes, and no brackets. Wide screens have all this in the sidebar instead.
+ * last five, then its best result, points and successes, and no brackets.
+ * By the solve count, a small flame with the event's practice streak. Wide
+ * screens have all this in the sidebar instead.
  */
-export default function ScreenStats({ eventId, format, stats, specs, solves, precision, onOpenAverage, onOpenSolve }: Props) {
+export default function ScreenStats({ eventId, format, stats, specs, solves, precision, streak, onOpenAverage, onOpenSolve }: Props) {
   const recentAverage = recentSpec(format);
   const recent = solves.slice(-recentAverage.size);
   const full = recent.length === recentAverage.size && format !== "best";
@@ -54,7 +60,18 @@ export default function ScreenStats({ eventId, format, stats, specs, solves, pre
       <section className="rounded-box bg-base-200 px-2.5 py-1.5">
         <div className="flex justify-between gap-2 text-xs text-muted">
           <h2>{full ? <button type="button" className="link-hover" onClick={() => onOpenAverage(recentAverage, stats.count - 1)}>Last {recentAverage.size}</button> : `Last ${recentAverage.size}`}</h2>
-          <span className="truncate">{stats.count.toLocaleString()} {stats.count === 1 ? "solve" : "solves"}</span>
+          <span className="flex min-w-0 items-center gap-1.5">
+            {/* The practice streak, lit once today has a solve (the Stats screen has the details). */}
+            {streak.current.length > 0 && (
+              <span
+                className={`flex shrink-0 items-center gap-0.5 ${streak.practicedToday ? "text-warning" : ""}`}
+                title={streak.practicedToday ? `${streak.current.length}-day streak` : `Solve today to keep your ${streak.current.length}-day streak`}
+              >
+                <FaFire aria-hidden /><span className="timer-digits">{streak.current.length}</span><span className="sr-only">-day streak</span>
+              </span>
+            )}
+            <span className="truncate">{stats.count.toLocaleString()} {stats.count === 1 ? "solve" : "solves"}</span>
+          </span>
         </div>
         <ol className="timer-digits text-sm">
           {newestFirst.length === 0 && <li className="text-muted">–</li>}

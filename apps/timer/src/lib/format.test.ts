@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { solveValue, type Solve } from "@bengottschalk/timer-core/solve";
 import { sessionSummary } from "@bengottschalk/timer-core/summary";
-import { formatMean, formatPoints, formatSolve, formatSolveWithPoints, multiPointsText } from "./format";
+import { formatDuration, formatMean, formatPoints, formatSolve, formatSolveWithPoints, multiPointsText } from "./format";
 import { sessionClipboardText } from "./sessionText";
 
 const multi = (solved: number, attempted: number, timeMs: number, changes: Partial<Solve> = {}): Solve => ({
@@ -67,5 +67,16 @@ describe("FMC means", () => {
     expect(formatMean("333fm", 85 / 3, "hundredths")).toBe("28.33");
     expect(formatMean("333fm", 85 / 3, "thousandths")).toBe("28.33");
     expect(formatSolve({ ...multi(0, 0, 0), eventId: "333fm", multi: null, fmc: { solution: "", moves: 28 } }, "hundredths")).toBe("28");
+  });
+});
+
+describe("formatDuration", () => {
+  it("reads as seconds, minutes and seconds, or hours and minutes", () => {
+    expect(formatDuration(0)).toBe("0s");
+    expect(formatDuration(44_600)).toBe("45s");
+    expect(formatDuration(725_000)).toBe("12m 05s");
+    expect(formatDuration(3_599_400)).toBe("59m 59s");
+    expect(formatDuration(138_000_000)).toBe("38h 20m");
+    expect(formatDuration(3_600_000 * 1234)).toBe("1,234h 00m");
   });
 });
