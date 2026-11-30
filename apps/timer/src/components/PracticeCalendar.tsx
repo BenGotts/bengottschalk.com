@@ -6,7 +6,8 @@ import { practiceCalendar, type DayCounts } from "@bengottschalk/timer-core/stre
 const WEEKS = 26;
 
 /** One hue, lighter to darker with more solves; days without any are the panel's own surface. */
-const LEVEL_CLASS = ["bg-base-300", "bg-primary/30", "bg-primary/55", "bg-primary/80", "bg-primary"] as const;
+// The lightest level is strong enough to tell from an empty day on the light theme too.
+const LEVEL_CLASS = ["bg-base-300", "bg-primary/40", "bg-primary/60", "bg-primary/80", "bg-primary"] as const;
 
 const dayLabel = new Intl.DateTimeFormat(undefined, { weekday: "short", month: "short", day: "numeric" });
 const monthLabel = new Intl.DateTimeFormat(undefined, { month: "short" });

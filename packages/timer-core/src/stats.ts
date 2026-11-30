@@ -216,10 +216,3 @@ export function sessionStats(values: readonly number[], specs: readonly AverageS
 
   return { count: values.length, solved, last: values.at(-1) ?? null, best, bestIndex, worst, mean: solved > 0 ? sum / solved : null, averages };
 }
-
-/** Whether the latest value set a new best single (strictly better than all before it). */
-export function isNewBest(values: readonly number[]): boolean {
-  const last = values.at(-1);
-  if (last === undefined || !Number.isFinite(last) || values.length < 2) return false;
-  return values.slice(0, -1).every((value) => last < value);
-}

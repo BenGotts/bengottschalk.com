@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { averageBreakdown, averageLabel, averageOf, isNewBest, parseAverageLabel, rollingAverages, sessionStats, trimCount, uniqueSpecs } from "./stats";
+import { averageBreakdown, averageLabel, averageOf, parseAverageLabel, rollingAverages, sessionStats, trimCount, uniqueSpecs } from "./stats";
 
 const D = Infinity;
 
@@ -52,11 +52,6 @@ describe("sessionStats", () => {
     expect(ao5.current).toBeCloseTo((10 + 14 + 11) / 3);
     expect(ao5.best).toBeCloseTo((10 + 14 + 11) / 3);
     expect(ao5.bestEnd).toBe(5);
-  });
-  it("isNewBest", () => {
-    expect(isNewBest([10, 9])).toBe(true);
-    expect(isNewBest([10, 10])).toBe(false);
-    expect(isNewBest([10])).toBe(false);
   });
 });
 

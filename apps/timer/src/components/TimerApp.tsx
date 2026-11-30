@@ -8,7 +8,7 @@ import { timerEvent } from "@bengottschalk/timer-core/events";
 import { personalBests, solveDeltas } from "@bengottschalk/timer-core/pbs";
 import { acceptsSolves, isMainSession, mainSessionId, reachesGoal, sessionSolves, type TimerSession } from "@bengottschalk/timer-core/sessions";
 import { solveValue, type Solve, type TimingMethod } from "@bengottschalk/timer-core/solve";
-import { DEFAULT_AVERAGES, isNewBest, rollingAverages, sessionStats, uniqueSpecs, type AverageSpec } from "@bengottschalk/timer-core/stats";
+import { DEFAULT_AVERAGES, rollingAverages, sessionStats, uniqueSpecs, type AverageSpec } from "@bengottschalk/timer-core/stats";
 import { localDate, sotdByEventDay, sotdKey, sotdReplaceQuestion, type SotdDetails, type SotdMark } from "@bengottschalk/timer-core/sotd";
 import type { ParsedTime } from "@bengottschalk/timer-core/time";
 import { TIMER_NAME, WCA_ID as OWNER_WCA_ID } from "@bengottschalk/content/site";
@@ -45,6 +45,7 @@ import SolveDialog from "./SolveDialog";
 import SolveList from "./SolveList";
 import SotdList from "./SotdList";
 import StatsPanel from "./StatsPanel";
+import { RecentResult } from "./PbCelebration";
 import TimeDisplay from "./TimeDisplay";
 import TypingEntry from "./TypingEntry";
 
@@ -162,9 +163,11 @@ export default function TimerApp({ authEnabled }: { authEnabled: boolean }) {
   // The solve list's running average: mo3 for mean-of-3 events, ao5 for the rest.
   const rollingSpec = event.format === "mo3" ? MEAN_OF_3 : AVERAGE_OF_5;
   const rolling = useMemo(() => rollingAverages(values, rollingSpec), [values, rollingSpec]);
-  // Which solves set a new best single or average (Multi-Blind: single only), and each against the one before.
-  const pbs = useMemo(() => personalBests(viewSolves, event.format === "best" ? [] : rolling), [viewSolves, event.format, rolling]);
-  const deltas = useMemo(() => solveDeltas(viewSolves, settings.precision === "thousandths" ? 1 : 10), [viewSolves, settings.precision]);
+  // Which solves set (or tied) the best single or average (Multi-Blind: single only), and each against the one before.
+  // Both compare results as they're shown, so two times that read the same are a tie (which counts as a PB).
+  const unitMs = settings.precision === "thousandths" ? 1 : 10;
+  const pbs = useMemo(() => personalBests(viewSolves, event.format === "best" ? [] : rolling, unitMs), [viewSolves, event.format, rolling, unitMs]);
+  const deltas = useMemo(() => solveDeltas(viewSolves, unitMs), [viewSolves, unitMs]);
   // Practice streaks and totals: the event's solves in every session (and every other event's, for "any event").
   const practice = usePractice(activeEventId, allSolves);
   // Solve of the Day is only for the site owner's account (it feeds their Solve of the Day videos).
@@ -295,7 +298,8 @@ export default function TimerApp({ authEnabled }: { authEnabled: boolean }) {
       solve,
       ao5: rollingAverages(upTo, { kind: "average", size: 5 }).at(-1) ?? null,
       ao12: rollingAverages(upTo, { kind: "average", size: 12 }).at(-1) ?? null,
-      wasPersonalBest: isNewBest(upTo),
+      // The same PB rule as the solve list: a tie counts, the first result doesn't (and Multi-Blind ranks by points).
+      wasPersonalBest: personalBests(list.slice(0, index + 1), [], unitMs).single[index] ?? false,
       sessionName: `${event.name} · ${session && !isMainSession(session) ? session.name : "Main"}`,
     };
   };
@@ -331,8 +335,15 @@ export default function TimerApp({ authEnabled }: { authEnabled: boolean }) {
   // Without a new one just now, a quiet note when the latest solve shown is the best single.
   const bestSingle = timer.phase === "idle" && pbLabel === null && lastIndex > 0 && pbs.single[lastIndex];
   const markPlayed = () => setCelebration((c) => (c ? { ...c, played: true } : c));
+  // The glow and confetti, until they've played once: on the timer's time, or the typed-in or Fewest Moves result.
+  const glow = pbLabel !== null && celebration && !celebration.played ? { key: celebration.solveId, onPlayed: markPlayed } : null;
   const pbNote = pbLabel && (
-    <span key={celebration?.solveId} className={`inline-block font-semibold text-ink-purple ${celebration?.played ? "" : "pb-pop"}`} onAnimationEnd={settings.entry === "typing" ? markPlayed : undefined}>{pbLabel}</span>
+    <span key={celebration?.solveId} className={`inline-block font-semibold text-ink-purple ${celebration?.played ? "" : "pb-pop"}`}>{pbLabel}</span>
+  );
+  const bestNote = bestSingle && <span className="font-medium text-ink-purple">Best single</span>;
+  // Typed-in times and Fewest Moves aren't on a timer: the latest result shows by itself, and celebrates there.
+  const recentResult = lastResult && (
+    <RecentResult result={lastResult} unit={event.kind === "fewest-moves" && lastResult.text !== "DNF" ? "moves" : undefined} delta={deltas.at(-1) ?? null} celebration={glow} precision={settings.precision} />
   );
   const goalReached = current && !isMainSession(current) && current.status === "active" && current.goal !== null && ownCount >= current.goal;
   const temporary = current && !isMainSession(current) ? current : null;
@@ -459,11 +470,19 @@ export default function TimerApp({ authEnabled }: { authEnabled: boolean }) {
           {/* On phones with a scramble picture, the time sits under the scramble and the picture fills the space below; otherwise the time is centred. */}
           <div className={`flex min-h-0 flex-col items-center justify-center gap-1 px-4 py-4 lg:flex-1 [@media(max-height:700px)]:py-1 ${scrambleImage ? "flex-none" : "flex-1"}`}>
             {event.kind === "fewest-moves" ? (
-              <FmcPanel scramble={scramble.scramble} error={scramble.error} puzzleId={event.puzzleId} scheme={settings.scheme} showImage={settings.showScrambleImage} onSave={saveFmc} disabled={!writable} />
+              <FmcPanel scramble={scramble.scramble} error={scramble.error} puzzleId={event.puzzleId} scheme={settings.scheme} showImage={settings.showScrambleImage} onSave={saveFmc} onStart={markPlayed} disabled={!writable}>
+                {recentResult && (
+                  <div className="focus-fade flex flex-col items-center gap-1">
+                    {recentResult}
+                    <p className="h-5 text-sm">{pbNote || bestNote}</p>
+                  </div>
+                )}
+              </FmcPanel>
             ) : settings.entry === "typing" ? (
               <>
+                <div className="focus-fade mb-2 flex min-h-[4.5rem] items-end">{recentResult}</div>
                 <TypingEntry precision={settings.precision} onSave={saveTyped} disabled={!writable || !scrambleText} />
-                {pbNote && <p className="focus-fade mt-1 text-sm">{pbNote}</p>}
+                <p className="focus-fade h-5 text-sm">{pbNote || bestNote}</p>
                 <div className="focus-fade mt-2"><LastSolveActions solve={actionSolve} sotdByEventDay={sotdMap} sotdEnabled={sotdEnabled} precision={settings.precision} /></div>
               </>
             ) : (
@@ -475,14 +494,14 @@ export default function TimerApp({ authEnabled }: { authEnabled: boolean }) {
                   memoMs={timer.memoMs}
                   lastResult={lastResult}
                   lastDelta={deltas.at(-1) ?? null}
-                  celebration={pbLabel !== null && celebration && !celebration.played ? { key: celebration.solveId, onPlayed: markPlayed } : null}
+                  celebration={glow}
                   precision={settings.precision}
                   hideRunningTime={settings.hideRunningTime}
                 />
                 <p className="focus-fade h-6 text-sm">
                   {timer.phase === "idle" && lastSolve?.competition ? <span className="text-ink-gold"><FaTrophy className="inline align-[-2px]" aria-hidden /> {lastSolve.competition.competitionName}</span>
                     : timer.phase === "idle" && pbLabel ? pbNote
-                    : bestSingle ? <span className="font-medium text-ink-purple">Best single</span>
+                    : bestSingle ? bestNote
                     : event.kind === "multi-blind" && !mbldScrambles ? <span className="text-muted">Make scrambles to start</span>
                     : timer.phase === "idle" && !actionSolve && <span className="text-muted">{settings.inspection && event.inspection ? "Press space (or touch the timer) to inspect" : "Hold space (or touch the timer), then let go"}</span>}
                 </p>

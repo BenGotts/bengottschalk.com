@@ -16,9 +16,23 @@ const mbld = (solved: number, attempted: number, timeMs: number, overrides: Part
 const marked = (flags: boolean[]) => flags.flatMap((flag, i) => (flag ? [i] : []));
 
 describe("personalBests singles", () => {
-  it("marks each solve better than everything before it, but not the first or a tie", () => {
+  it("marks each solve at least as good as everything before it (a tie counts), but not the first", () => {
     const { single } = personalBests(times(12_000, 13_000, 11_000, 11_000, 10_500, 14_000, 10_000));
-    expect(marked(single)).toEqual([2, 4, 6]);
+    expect(marked(single)).toEqual([2, 3, 4, 6]);
+  });
+
+  it("ties the first result, and a tie after a better one isn't a PB", () => {
+    expect(marked(personalBests(times(12_000, 12_000)).single)).toEqual([1]);
+    expect(marked(personalBests(times(12_000, 11_000, 12_000)).single)).toEqual([1]);
+  });
+
+  it("compares times as shown: both reading 12.34 is a tie, at thousandths it isn't", () => {
+    expect(marked(personalBests(times(12_341, 12_349)).single)).toEqual([1]);
+    expect(marked(personalBests(times(12_341, 12_349), [], 1).single)).toEqual([]);
+    expect(marked(personalBests(times(12_349, 12_341), [], 1).single)).toEqual([1]);
+    // From ten minutes, whole seconds: 10:00.40 and 10:00.10 both show 10:00.
+    expect(marked(personalBests(times(600_400, 600_100)).single)).toEqual([1]);
+    expect(marked(personalBests(times(600_100, 600_400)).single)).toEqual([1]);
   });
 
   it("skips DNFs, and a first success after DNFs is nothing to beat yet", () => {
@@ -27,9 +41,10 @@ describe("personalBests singles", () => {
   });
 
   it("counts the +2", () => {
-    // 9.00+2 is 11.00: not better than 10.50.
+    // 9.00+2 is 11.00: not better than 10.50, but ties 11.00.
     expect(marked(personalBests(times(10_500, "+2")).single)).toEqual([]);
     expect(marked(personalBests(times(11_500, "+2")).single)).toEqual([1]);
+    expect(marked(personalBests(times(11_000, "+2")).single)).toEqual([1]);
   });
 
   it("counts competition attempts like any solve", () => {
@@ -38,8 +53,8 @@ describe("personalBests singles", () => {
   });
 
   it("compares FMC move counts", () => {
-    const solves = [fmc(30), fmc(28), fmc(28), fmc(25, { penalty: "dnf" }), fmc(27)];
-    expect(marked(personalBests(solves).single)).toEqual([1, 4]);
+    const solves = [fmc(30), fmc(28), fmc(28), fmc(25, { penalty: "dnf" }), fmc(27), fmc(29)];
+    expect(marked(personalBests(solves).single)).toEqual([1, 2, 4]);
   });
 
   it("ranks Multi-Blind by points, then time", () => {
@@ -51,8 +66,10 @@ describe("personalBests singles", () => {
       mbld(5, 6, 1_600_000), // 4 points, slower
       mbld(7, 7, 3_000_000, { penalty: "dnf" }), // over the limit: DNF
       mbld(6, 6, 3_000_000), // 6 points: better
+      mbld(6, 6, 3_000_004), // the same points, missed and shown time: a tie
+      mbld(7, 8, 3_000_000), // 6 points, the same time, one more missed: worse
     ];
-    expect(marked(personalBests(solves).single)).toEqual([1, 2, 6]);
+    expect(marked(personalBests(solves).single)).toEqual([1, 2, 6, 7]);
     expect(marked(personalBests(solves).average)).toEqual([]);
   });
 
@@ -62,16 +79,30 @@ describe("personalBests singles", () => {
 });
 
 describe("personalBests averages", () => {
-  it("marks each rolling ao5 better than every one before it", () => {
+  it("marks each rolling ao5 at least as good as every one before it", () => {
     const solves = times(10_000, 11_000, 12_000, 13_000, 14_000, 9_000, 10_000, 15_000, 9_000);
     const rolling = rollingAverages(solves.map((s) => s.timeMs), { kind: "average", size: 5 });
     // ao5s: 12.00 (the first), 12.00 (a tie), 11.67, 12.33, 11.00
-    expect(marked(personalBests(solves, rolling).average)).toEqual([6, 8]);
+    expect(marked(personalBests(solves, rolling).average)).toEqual([5, 6, 8]);
+  });
+
+  it("compares averages rounded as shown", () => {
+    // 20.004 and 19.996 both show as 20.00.
+    expect(marked(personalBests(times(1, 2, 3, 4), [null, null, 20.004 * 1000, 19.996 * 1000]).average)).toEqual([3]);
+    expect(marked(personalBests(times(1, 2, 3, 4), [null, null, 20_004, 20_006]).average)).toEqual([]);
+    expect(marked(personalBests(times(1, 2, 3, 4), [null, null, 20_004, 20_006], 1).average)).toEqual([]);
+  });
+
+  it("compares FMC means exactly", () => {
+    const solves = [fmc(30), fmc(28), fmc(29), fmc(28), fmc(30), fmc(29)];
+    const rolling = rollingAverages(solves.map((s) => s.fmc!.moves), { kind: "mean", size: 3 });
+    // mo3s: 29 (the first), 28.33, 29, 29: only 28.33 is a PB (the later 29s tie the first, not the best).
+    expect(marked(personalBests(solves, rolling).average)).toEqual([3]);
   });
 
   it("never marks a DNF average, and the first counting average is nothing to beat yet", () => {
-    const rolling = [null, null, Infinity, 20, 21, 19];
-    expect(marked(personalBests(times(1, 2, 3, 4, 5, 6), rolling).average)).toEqual([5]);
+    const rolling = [null, null, Infinity, 20_000, 21_000, 19_000, 19_000, Infinity];
+    expect(marked(personalBests(times(1, 2, 3, 4, 5, 6, 7, 8), rolling).average)).toEqual([5, 6]);
   });
 });
 

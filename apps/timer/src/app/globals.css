@@ -72,7 +72,15 @@ twisty-player {
 @keyframes pb-confetti {
   0% { opacity: 1; transform: translate(-50%, -50%) rotate(0deg) scale(0.6); }
   70% { opacity: 1; }
-  100% { opacity: 0; transform: translate(calc(-50% + var(--x)), calc(-50% + var(--y))) rotate(var(--r)) scale(1); }
+  100% { opacity: 0; transform: translate(calc(-50% + var(--x) * var(--spread, 1)), calc(-50% + var(--y) * var(--spread, 1))) rotate(var(--r)) scale(1); }
+}
+/* Around a smaller result (a typed-in time, a Fewest Moves count): a tighter burst. */
+.pb-confetti-sm {
+  --spread: 0.5;
+}
+/* The white sticker: a thin dark edge so it shows on the light theme too. */
+.pb-confetti > .pb-confetti-edge {
+  box-shadow: inset 0 0 0 1px rgb(0 0 0 / 0.35);
 }
 @media (prefers-reduced-motion: reduce) {
   .pb-glow,

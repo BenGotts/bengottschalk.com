@@ -5,6 +5,7 @@ import type { SolveDelta } from "@bengottschalk/timer-core/pbs";
 import { formatRunning, formatTime, type Precision } from "@bengottschalk/timer-core/time";
 import type { TimerPhase } from "@/lib/useTimer";
 import { inspectionPenalty } from "@/lib/useTimer";
+import { Confetti, type Celebration } from "./PbCelebration";
 import { DeltaText, PlusTwo } from "./SolveResult";
 
 interface Props {
@@ -16,12 +17,8 @@ interface Props {
   lastResult: { text: string; plusTwo: boolean } | null;
   /** How the last solve compares with the one before, shown under it when idle. */
   lastDelta: SolveDelta | null;
-  /**
-   * A new personal best just set: the time glows once and confetti bursts.
-   * `key` names the solve; `onPlayed` is called once it's over, so it never
-   * plays again (not even when a phone's timer screen is shown again).
-   */
-  celebration: { key: string; onPlayed: () => void } | null;
+  /** A new personal best just set: the time glows once and confetti bursts (see `Celebration`). */
+  celebration: Celebration | null;
   precision: Precision;
   hideRunningTime: boolean;
 }
@@ -83,34 +80,6 @@ export default function TimeDisplay({ phase, startedAt, inspectionStartedAt, mem
         {celebrating && <Confetti />}
       </div>
       <div className="mt-3 h-6 text-sm text-muted">{note}</div>
-    </div>
-  );
-}
-
-/** The cube's sticker colors (the theme's cube-* colors) for the confetti. */
-const CONFETTI_COLORS = ["#C41E3A", "#FF5800", "#FFD500", "#009E60", "#0051BA", "#F4F4F4"];
-const PIECES = 18;
-/** A ring of pieces flying out from the time, worked out once (no randomness, so every burst is the same). */
-const CONFETTI = Array.from({ length: PIECES }, (_, i) => {
-  const angle = (i / PIECES) * Math.PI * 2 + (i % 2) * 0.17;
-  const distance = 9 + (i % 3) * 3;
-  return {
-    id: i,
-    style: {
-      background: CONFETTI_COLORS[i % CONFETTI_COLORS.length],
-      "--x": `${(Math.cos(angle) * distance * 1.5).toFixed(2)}rem`,
-      "--y": `${(Math.sin(angle) * distance * 0.75).toFixed(2)}rem`,
-      "--r": `${(i % 2 ? 1 : -1) * (200 + i * 25)}deg`,
-      "--delay": `${(i % 4) * 40}ms`,
-    } as React.CSSProperties,
-  };
-});
-
-/** A short burst of confetti around the time. It takes no taps, and reduced motion leaves it out. */
-function Confetti() {
-  return (
-    <div className="pb-confetti" aria-hidden>
-      {CONFETTI.map(({ id, style }) => <span key={id} style={style} />)}
     </div>
   );
 }

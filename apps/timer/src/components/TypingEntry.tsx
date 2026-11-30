@@ -24,7 +24,7 @@ export default function TypingEntry({ precision, onSave, disabled }: { precision
       <label className="sr-only" htmlFor="typed-time">Time</label>
       <input
         id="typed-time"
-        className="input input-lg timer-digits w-full text-center text-4xl"
+        className="input input-lg timer-digits w-full text-center text-4xl placeholder:text-base-content/25"
         inputMode="decimal"
         autoComplete="off"
         ref={input}

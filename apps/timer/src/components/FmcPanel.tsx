@@ -74,7 +74,11 @@ interface Props {
   scheme: ColorScheme;
   showImage: boolean;
   onSave: (result: FmcResult) => void;
+  /** Called when an attempt starts (the last result's celebration is over by then). */
+  onStart?: () => void;
   disabled: boolean;
+  /** Shown under the Start button between attempts: the last result. */
+  children?: React.ReactNode;
 }
 
 /**
@@ -82,7 +86,7 @@ interface Props {
  * attempt starts (E2a2), then an hour to find a solution, with a scratch pad.
  * The solution is checked as a judge would (E2c, E2d) before it's saved.
  */
-export default function FmcPanel({ scramble, error, puzzleId, scheme, showImage, onSave, disabled }: Props) {
+export default function FmcPanel({ scramble, error, puzzleId, scheme, showImage, onSave, onStart, disabled, children }: Props) {
   const [attempt, setAttempt] = useState<Attempt | null>(loadAttempt);
   const [now, setNow] = useState(() => Date.now());
   const [inverse, setInverse] = useState<string | null>(null);
@@ -117,6 +121,7 @@ export default function FmcPanel({ scramble, error, puzzleId, scheme, showImage,
     if (!scramble) return;
     setAttempt({ scramble, startedAt: Date.now(), scratch: "", solution: "" });
     setNow(Date.now());
+    onStart?.();
   };
 
   const finish = (dnf: boolean, endedAt: number) => {
@@ -184,6 +189,7 @@ export default function FmcPanel({ scramble, error, puzzleId, scheme, showImage,
         </p>
         <button type="button" className="btn btn-primary" onClick={start} disabled={disabled || !scramble}>Start attempt</button>
         {!scramble && <p className={`text-sm ${error ? "text-error" : "text-muted"}`}>{error ?? "Making a scramble…"}</p>}
+        {children && <div className="mt-3">{children}</div>}
       </div>
     );
   }

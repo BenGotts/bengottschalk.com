@@ -16,7 +16,7 @@ interface Props {
   /** Rolling ao5 (or mo3) for each solve, same order as `solves`. Multi-Blind shows each attempt's points instead. */
   rolling: (number | null)[];
   rollingLabel: string;
-  /** Which solves set a new best single or average when they were done, same order as `solves`. */
+  /** Which solves set (or tied) the best single or average when they were done, same order as `solves`. */
   pbs: PersonalBests;
   /** Each solve against the one before it, same order as `solves`. */
   deltas: (SolveDelta | null)[];
@@ -98,7 +98,7 @@ export default function SolveList({ eventId, solves, rolling, rollingLabel, pbs,
                       >
                         {dropped ? <><span className="hidden lg:inline">(</span>{time}<span className="hidden lg:inline">)</span></> : time}
                       </button>
-                      {pbs.single[i] && <PbChip title="New best single" />}
+                      {pbs.single[i] && <PbChip title="Personal best single" />}
                     </>);
                   })()}
                 </td>
@@ -111,7 +111,7 @@ export default function SolveList({ eventId, solves, rolling, rollingLabel, pbs,
                       {formatMean(eventId, rolling[i], precision)}
                     </button>
                   )}
-                  {!multi && pbs.average[i] && <PbChip title={`New best ${rollingLabel}`} />}
+                  {!multi && pbs.average[i] && <PbChip title={`Personal best ${rollingLabel}`} />}
                 </td>
                 <td>
                   <div className="flex items-center justify-end gap-1.5">

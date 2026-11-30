@@ -1,11 +1,15 @@
 // Personal bests through a session's history, and how each solve compares
 // with the one before it. Worked out in one pass, oldest first, so the solve
-// list can mark every solve that set a new best when it was done.
+// list can mark every solve that set a personal best when it was done.
 //
-// - A new best single is strictly better than every result before it. The
-//   first result isn't one (there's nothing yet to beat), and a tie isn't.
-// - A new best average is the same for the rolling average ending at the
-//   solve (ao5, or mo3 for mean-of-3 events). A DNF average never is.
+// - A PB single is at least as good as every result before it: a tie counts,
+//   as it does for WCA PRs. The first result isn't one (there's nothing yet to
+//   beat or match), and a DNF never is.
+// - A PB average is the same for the rolling average ending at the solve
+//   (ao5, or mo3 for mean-of-3 events). A DNF average never is.
+// - Results are compared as they're shown (`unitMs`): times cut off to the
+//   shown precision and averages rounded to it, so two times that both read
+//   12.34 are a tie.
 // - Multi-Blind ranks the WCA way (points, then time, then fewer missed) and
 //   has no rolling average.
 // - FMC compares move counts like times (fewer is better).
@@ -19,23 +23,35 @@ import { multiBlindResultPoints } from "./multi";
 import { compareMultiBlind, solveValue, type Solve } from "./solve";
 
 export interface PersonalBests {
-  /** For each solve, whether it set a new best single. */
+  /** For each solve, whether it set (or matched) the best single. */
   single: boolean[];
-  /** For each solve, whether the rolling average ending at it set a new best average. */
+  /** For each solve, whether the rolling average ending at it set (or matched) the best average. */
   average: boolean[];
 }
 
+const TEN_MINUTES = 600_000;
+
+/** A single as shown: cut off to the precision (whole seconds from ten minutes), like `formatTime`. */
+const shownSingle = (ms: number, unitMs: number) => (ms >= TEN_MINUTES ? Math.round(ms / 1000) * 1000 : Math.floor(ms / unitMs) * unitMs);
+/** An average as shown: rounded to the precision (whole seconds from ten minutes), like `formatAverage`. */
+const shownAverage = (ms: number, unitMs: number) => (ms >= TEN_MINUTES ? Math.round(ms / 1000) * 1000 : Math.round(ms / unitMs) * unitMs);
+
 /**
- * Which solves set a new best single, and which ended a new best rolling
- * average. `rolling` is the rolling average for each solve (same order,
- * null before there are enough, Infinity for DNF); leave it out for events
- * without one.
+ * Which solves set (or tied) the best single, and which ended a rolling
+ * average that set (or tied) the best average. `rolling` is the rolling
+ * average for each solve (same order, null before there are enough,
+ * Infinity for DNF); leave it out for events without one. `unitMs` is the
+ * shown precision (10 for hundredths, 1 for thousandths).
  */
-export function personalBests(solves: readonly Solve[], rolling: readonly (number | null)[] = []): PersonalBests {
+export function personalBests(solves: readonly Solve[], rolling: readonly (number | null)[] = [], unitMs = 10): PersonalBests {
   const single = solves.map(() => false);
   const average = solves.map(() => false);
   if (solves.length === 0) return { single, average };
-  const multi = timerEvent(solves[0].eventId).kind === "multi-blind";
+  const { kind } = timerEvent(solves[0].eventId);
+  const multi = kind === "multi-blind";
+  // FMC's moves (and their means) are compared exactly; times as they're shown.
+  const asShownSingle = (value: number) => (kind === "fewest-moves" ? value : shownSingle(value, unitMs));
+  const asShownAverage = (value: number) => (kind === "fewest-moves" ? value : shownAverage(value, unitMs));
 
   // Multi-Blind keeps the best attempt (to rank against); the rest keep the best value.
   let bestSolve: Solve | null = null;
@@ -44,20 +60,23 @@ export function personalBests(solves: readonly Solve[], rolling: readonly (numbe
   solves.forEach((solve, i) => {
     if (multi) {
       if (multiBlindResultPoints(solve) !== null) {
-        if (bestSolve !== null && compareMultiBlind(solve, bestSolve) < 0) single[i] = true;
-        if (bestSolve === null || single[i]) bestSolve = solve;
+        const shown = { ...solve, timeMs: Math.floor(solve.timeMs / unitMs) * unitMs };
+        if (bestSolve !== null && compareMultiBlind(shown, bestSolve) <= 0) single[i] = true;
+        if (bestSolve === null || single[i]) bestSolve = shown;
       }
     } else {
-      const value = solveValue(solve);
-      if (Number.isFinite(value)) {
-        if (bestValue !== null && value < bestValue) single[i] = true;
+      const raw = solveValue(solve);
+      if (Number.isFinite(raw)) {
+        const value = asShownSingle(raw);
+        if (bestValue !== null && value <= bestValue) single[i] = true;
         if (bestValue === null || value < bestValue) bestValue = value;
       }
     }
 
-    const avg = rolling[i] ?? null;
-    if (avg !== null && Number.isFinite(avg)) {
-      if (bestAverage !== null && avg < bestAverage) average[i] = true;
+    const raw = rolling[i] ?? null;
+    if (raw !== null && Number.isFinite(raw)) {
+      const avg = asShownAverage(raw);
+      if (bestAverage !== null && avg <= bestAverage) average[i] = true;
       if (bestAverage === null || avg < bestAverage) bestAverage = avg;
     }
   });
