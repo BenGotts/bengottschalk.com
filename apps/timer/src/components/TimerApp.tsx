@@ -16,6 +16,7 @@ import { addSolve, db, deleteSolve, ensureMainSession, getMeta, setMeta, setSotd
 import { colorsForEvent, DEFAULT_STORED, migrateSettings, screenAverageSpecs, settingsForEvent, type StoredSettings } from "@/lib/settings";
 import { generateMultiBlindScrambles } from "@/lib/scrambles";
 import { formatSolve } from "@/lib/format";
+import { megaminxLines } from "@/lib/scrambleLines";
 import { useScramble } from "@/lib/useScramble";
 import { useTimer, type FinishedSolve } from "@/lib/useTimer";
 import { usePhonePad } from "@/lib/pad/usePhonePad";
@@ -36,11 +37,12 @@ import MultiBlindSetup from "./MultiBlindSetup";
 import NumberField from "./NumberField";
 import PhonePadDialog from "./pad/PhonePadDialog";
 import ScrambleImage from "./ScrambleImage";
+import ClippedScramble from "./ClippedScramble";
 import ScreenStats from "./ScreenStats";
 import SessionsDialog from "./SessionsDialog";
 import { SessionSummaryDialog } from "./SessionSummary";
 import { EndSessionDialog, StartSessionDialog } from "./TemporarySession";
-import SettingsDialog from "./SettingsDialog";
+import SettingsDialog, { SettingsPanel } from "./SettingsDialog";
 import { AccountButton, useSignedInWcaId, AccountSession, UnsyncedSolvesDialog } from "./Account";
 import SolveDialog from "./SolveDialog";
 import SolveList from "./SolveList";
@@ -50,14 +52,15 @@ import TimeDisplay from "./TimeDisplay";
 import TypingEntry from "./TypingEntry";
 
 type Dialog = "sessions" | "settings" | "import" | "start-temporary" | "summary" | "scramble" | "custom-scramble" | "phone" | null;
-/** Which screen a phone shows (wide screens show the timer and the side panel together). */
-type MobileView = "timer" | "solves" | "stats" | "sotd";
+/** Which screen a phone shows (wide screens show the timer and the side panel together, and settings in a dialog). */
+type MobileView = "timer" | "solves" | "stats" | "sotd" | "settings";
 
 const MOBILE_TABS: { view: MobileView; label: string; icon: React.ReactNode }[] = [
   { view: "timer", label: "Timer", icon: <FaStopwatch aria-hidden /> },
   { view: "solves", label: "Solves", icon: <FaListUl aria-hidden /> },
   { view: "stats", label: "Stats", icon: <FaChartSimple aria-hidden /> },
   { view: "sotd", label: "Solve of the Day", icon: <FaStar aria-hidden /> },
+  { view: "settings", label: "Settings", icon: <FaGear aria-hidden /> },
 ];
 
 // Stable fallbacks while live queries load, so memos don't recompute every render.
@@ -416,7 +419,8 @@ export default function TimerApp({ authEnabled }: { authEnabled: boolean }) {
             </button>
           )}
           {authEnabled && <AccountButton />}
-          <button type="button" className="btn btn-ghost btn-sm btn-square" onClick={() => setDialog("settings")} aria-label="Settings"><FaGear className="size-4" aria-hidden /></button>
+          {/* Wide screens only: phones have a Settings tab. */}
+          <button type="button" className="btn btn-ghost btn-sm btn-square hidden lg:inline-flex" onClick={() => setDialog("settings")} aria-label="Settings"><FaGear className="size-4" aria-hidden /></button>
         </div>
       </header>
 
@@ -451,26 +455,43 @@ export default function TimerApp({ authEnabled }: { authEnabled: boolean }) {
             </div>
           )}
 
-          {/* FMC keeps its scramble hidden until the attempt starts, then shows it in its own panel. */}
-          {event.kind !== "fewest-moves" && <section className="focus-fade max-h-[30dvh] shrink-0 overflow-y-auto px-4 pt-3 text-center lg:max-h-none" aria-label="Scramble">
+          {/* The scramble and, on phones, its picture. Usually this wrapper steps aside (`contents`): the picture
+              goes between the time and the stats (its `order`). Short phones have no room for that, so the
+              picture sits beside the scramble instead, in a row as tall as the picture. */}
+          <div className="contents short-phone:flex short-phone:h-[calc(var(--spacing-scramble-picture)+--spacing(3))] short-phone:shrink-0">
+          {/* FMC keeps its scramble hidden until the attempt starts, then shows it in its own panel.
+              When space is short (phones, or a long scramble on a low window) the scramble gives way: what doesn't fit
+              is cut off, and tapping it opens the full scramble. */}
+          {event.kind !== "fewest-moves" && <section className={`focus-fade flex max-h-[30dvh] min-h-20 min-w-0 shrink flex-col px-4 pt-3 text-center short-phone:max-h-none short-phone:flex-1 short-phone:pr-2 lg:max-h-none ${event.kind === "multi-blind" ? "overflow-y-auto" : ""}`} aria-label="Scramble">
             {event.kind === "multi-blind" ? (
               <MultiBlindSetup cubes={mbldCubes} onCubesChange={setMbldCubes} scrambles={mbldScrambles} generating={mbldGenerating} onGenerate={() => void makeMultiScrambles()} scheme={colorsFor(activeEventId)} />
             ) : (
               <>
                 {/* The buttons sit above the scramble, so they stay put whatever its length. */}
-                <div className="mb-1 flex items-center justify-center gap-1">
+                <div className="mb-1 flex shrink-0 items-center justify-center gap-1">
                   <button type="button" className="btn btn-ghost btn-sm btn-square" onClick={scramble.previous} disabled={!scramble.canGoBack} aria-label="Previous scramble" title="Previous scramble"><FaArrowLeft aria-hidden /></button>
                   <button type="button" className="btn btn-ghost btn-sm btn-square" onClick={() => scramble.scramble && void navigator.clipboard.writeText(scramble.scramble)} aria-label="Copy scramble" title="Copy scramble"><FaRegCopy aria-hidden /></button>
                   <button type="button" className="btn btn-ghost btn-sm btn-square" onClick={() => setDialog("custom-scramble")} aria-label="Enter a scramble" title="Enter a scramble"><FaPen aria-hidden /></button>
                   <button type="button" className="btn btn-ghost btn-sm btn-square" onClick={scramble.next} aria-label="Next scramble" title="Next scramble (N)"><FaArrowRight aria-hidden /></button>
                   {scramble.custom && <span className="badge badge-soft badge-sm">Entered</span>}
                 </div>
-                <p className={`scramble-text mx-auto max-w-4xl text-balance ${event.id === "minx" || event.id.startsWith("6") || event.id.startsWith("7") ? "text-sm" : "text-lg sm:text-xl"}`}>
-                  {scramble.error ?? (scramble.scramble ? <ScrambleText scramble={scramble.scramble} /> : <span className="text-muted">Making a scramble…</span>)}
-                </p>
+                <ClippedScramble onShowAll={() => setDialog("scramble")}>
+                  <p className={`scramble-text mx-auto max-w-4xl text-balance ${event.id === "minx" || event.id.startsWith("6") || event.id.startsWith("7") ? "text-sm" : "text-lg sm:text-xl"}`}>
+                    {scramble.error ?? (scramble.scramble ? <ScrambleText scramble={scramble.scramble} eventId={event.id} /> : <span className="text-muted">Making a scramble…</span>)}
+                  </p>
+                </ClippedScramble>
               </>
             )}
           </section>}
+
+          {/* Phones: the scramble picture, centred in the space between the time and the stats, or beside the
+              scramble on short phones. Its size follows the screen's height, never the scramble's length. */}
+          {scrambleImage && (
+            <div className="focus-fade order-1 box-content flex h-scramble-picture shrink-0 items-center justify-center px-3 pb-2 short-phone:w-[calc(var(--spacing-scramble-picture)*1.4)] short-phone:pt-3 short-phone:pb-0 short-phone:pl-0 lg:hidden">
+              {enlargeButton("h-full max-h-40 w-full max-w-56")}
+            </div>
+          )}
+          </div>
 
           {/* During inspection: a way out of an accidental start without saving anything (Escape does the same).
               It sits at the top, over the faded scramble, away from where thumbs land to stop the timer. Once the solve
@@ -486,8 +507,9 @@ export default function TimerApp({ authEnabled }: { authEnabled: boolean }) {
             </button>
           )}
 
-          {/* On phones with a scramble picture, the time sits under the scramble and the picture fills the space below; otherwise the time is centred. */}
-          <div className={`flex min-h-0 flex-col items-center justify-center gap-1 px-4 py-4 lg:flex-1 [@media(max-height:700px)]:py-1 ${scrambleImage ? "flex-none" : "flex-1"}`}>
+          {/* The time, centred in the space the scramble and picture leave. With a picture it never shrinks below
+              its content (the scramble gives way instead), so it can't spill over the scramble. */}
+          <div className={`flex flex-1 flex-col items-center justify-center gap-1 px-4 py-4 [@media(max-height:700px)]:py-1 ${scrambleImage ? "min-h-auto" : "min-h-0"}`}>
             {event.kind === "fewest-moves" ? (
               <FmcPanel scramble={scramble.scramble} error={scramble.error} puzzleId={event.puzzleId} scheme={settings.scheme} showImage={settings.showScrambleImage} onSave={saveFmc} disabled={!writable} />
             ) : settings.entry === "typing" ? (
@@ -517,23 +539,17 @@ export default function TimerApp({ authEnabled }: { authEnabled: boolean }) {
                 </div>
               </>
             )}
-            <div className="focus-fade mt-3" data-timer-ignore><CurrentAverages eventId={activeEventId} format={event.format} specs={screenSpecs} stats={stats} solves={viewSolves} precision={settings.precision} onOpenAverage={openAverage} onOpenSolve={openSolveAt} /></div>
+            <div className="focus-fade lg:mt-3" data-timer-ignore><CurrentAverages eventId={activeEventId} format={event.format} specs={screenSpecs} stats={stats} solves={viewSolves} precision={settings.precision} onOpenAverage={openAverage} onOpenSolve={openSolveAt} /></div>
           </div>
 
-          {/* Phones: the scramble picture centred in the space between the time and the stats. */}
-          {scrambleImage && (
-            <div className="focus-fade flex min-h-16 flex-1 items-center justify-center px-3 pb-2 lg:hidden">
-              {enlargeButton("h-full max-h-40 w-full max-w-56")}
-            </div>
-          )}
           {/* Wide screens: the scramble picture at the bottom right. Phones: the stats across the full width (wide screens have them in the sidebar). */}
-          <div className="focus-fade flex shrink-0 flex-col gap-2 px-3 pb-3">
+          <div className="focus-fade order-2 flex shrink-0 flex-col gap-2 px-3 pb-3">
             {scrambleImage && <div className="hidden self-end lg:block">{enlargeButton("h-40 w-56")}</div>}
             <ScreenStats eventId={activeEventId} format={event.format} stats={stats} specs={screenSpecs} solves={viewSolves} precision={settings.precision} onOpenAverage={openAverage} onOpenSolve={openSolveAt} />
           </div>
         </main>
 
-        <aside className={`focus-fade min-h-0 flex-1 flex-col gap-3 border-base-300 p-3 lg:order-1 lg:flex lg:w-80 lg:flex-none lg:border-r ${shownView === "timer" ? "hidden" : "flex"}`}>
+        <aside className={`focus-fade min-h-0 flex-1 flex-col gap-3 border-base-300 p-3 lg:order-1 lg:flex lg:w-80 lg:flex-none lg:border-r ${shownView === "timer" || shownView === "settings" ? "hidden" : "flex"}`}>
           <div className="hidden min-w-0 flex-wrap items-center gap-2 lg:flex">{eventControls}</div>
           <div className={`lg:block ${shownView === "solves" || shownView === "stats" ? "" : "hidden"}`}>
             <SourceFilter value={sourceFilter} onChange={setSourceFilter} wcaId={competitionResults.wcaId} />
@@ -563,9 +579,18 @@ export default function TimerApp({ authEnabled }: { authEnabled: boolean }) {
             <SotdList eventId={activeEventId} precision={settings.precision} onOpen={openFromSotd} />
           </div>
         </aside>
+
+        {/* Phones: settings as a screen of their own that scrolls by itself (the page never does).
+            `relative` keeps their screen-reader-only labels inside it, so they can't stretch the page. */}
+        {shownView === "settings" && (
+          <section className="focus-fade relative min-h-0 flex-1 overflow-y-auto overscroll-contain px-4 pt-4 pb-6 lg:hidden" aria-labelledby="settings-heading">
+            <h2 id="settings-heading" className="mb-4 text-lg font-semibold">Settings</h2>
+            <SettingsPanel stored={storedSettings} eventId={activeEventId} onChange={setSettings} onImportCsTimer={() => setDialog("import")} authEnabled={authEnabled} />
+          </section>
+        )}
       </div>
 
-      <nav className={`focus-fade grid shrink-0 ${mobileTabs.length === 4 ? "grid-cols-4" : "grid-cols-3"} border-t border-base-300 bg-base-200 pb-[env(safe-area-inset-bottom)] lg:hidden`} aria-label="Screens">
+      <nav className={`focus-fade grid shrink-0 ${mobileTabs.length === 5 ? "grid-cols-5" : "grid-cols-4"} border-t border-base-300 bg-base-200 pb-[env(safe-area-inset-bottom)] lg:hidden`} aria-label="Screens">
         {mobileTabs.map((item) => (
           <button
             key={item.view}
@@ -649,12 +674,15 @@ export default function TimerApp({ authEnabled }: { authEnabled: boolean }) {
         }}
       />
       <Modal open={dialog === "scramble"} onClose={() => setDialog(null)} title="Scramble" wide>
-        {event.puzzleId && scramble.scramble && event.kind !== "fewest-moves" && (
+        {/* The full scramble, then its picture: opened from a cut-off scramble or from the picture. */}
+        {scramble.scramble && event.kind !== "fewest-moves" && (
           <div className="space-y-3">
-            <div className="h-[min(60dvh,28rem)] w-full">
-              <ScrambleImage puzzleId={event.puzzleId} scramble={scramble.scramble} scheme={settings.scheme} />
-            </div>
-            <p className="scramble-text text-center text-sm">{scramble.scramble}</p>
+            <p className="scramble-text text-center text-sm"><ScrambleText scramble={scramble.scramble} eventId={event.id} /></p>
+            {scrambleImage && event.puzzleId && (
+              <div className="h-[min(60dvh,28rem)] w-full">
+                <ScrambleImage puzzleId={event.puzzleId} scramble={scramble.scramble} scheme={settings.scheme} />
+              </div>
+            )}
           </div>
         )}
       </Modal>
@@ -669,8 +697,27 @@ export default function TimerApp({ authEnabled }: { authEnabled: boolean }) {
   );
 }
 
-/** The scramble, never breaking a line inside a Square-1 move like "(1, -3) /". */
-function ScrambleText({ scramble }: { scramble: string }) {
+/**
+ * The scramble. Megaminx gets a line per WCA line, each ending with its U or U' move.
+ * Square-1 never breaks a line inside a move like "(1, -3) /".
+ */
+function ScrambleText({ scramble, eventId }: { scramble: string; eventId: string }) {
+  if (eventId === "minx") {
+    // Index keys are fine: the lines of one scramble never reorder.
+    // Each line's text shrinks to fit the box (`cqw`), down to 11px; a box too narrow even for that (short phones) wraps.
+    return (
+      <span className="@container block">
+        {/* oxlint-disable-next-line react/no-array-index-key */}
+        {megaminxLines(scramble).map((line, i) => (
+          <span key={i} className="block text-[clamp(0.6875rem,3.8cqw,0.875rem)]">
+            {/* Never break inside a move: browsers would after the hyphens in "D--". */}
+            {/* oxlint-disable-next-line react/no-array-index-key */}
+            {line.split(" ").map((move, j) => <Fragment key={j}>{j > 0 && " "}<span className="whitespace-nowrap">{move}</span></Fragment>)}
+          </span>
+        ))}
+      </span>
+    );
+  }
   if (!scramble.includes("(")) return scramble;
   return (scramble.match(/[^/]+\/?|\//g) ?? [scramble]).map((part, i) => (
     // Index keys are fine: the parts of one scramble never reorder.
