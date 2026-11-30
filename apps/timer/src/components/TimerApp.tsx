@@ -5,6 +5,7 @@ import Link from "next/link";
 import { useLiveQuery } from "dexie-react-hooks";
 import { FaArrowLeft, FaArrowRight, FaChartSimple, FaCodeBranch, FaFlagCheckered, FaGear, FaListUl, FaPen, FaXmark, FaPlus, FaRegCopy, FaStar, FaStopwatch, FaTrophy } from "react-icons/fa6";
 import { timerEvent } from "@bengottschalk/timer-core/events";
+import { personalBests, solveDeltas } from "@bengottschalk/timer-core/pbs";
 import { acceptsSolves, isMainSession, mainSessionId, reachesGoal, sessionSolves, type TimerSession } from "@bengottschalk/timer-core/sessions";
 import { solveValue, type Solve, type TimingMethod } from "@bengottschalk/timer-core/solve";
 import { DEFAULT_AVERAGES, isNewBest, rollingAverages, sessionStats, uniqueSpecs, type AverageSpec } from "@bengottschalk/timer-core/stats";
@@ -15,7 +16,7 @@ import { confirmSolveDeletion } from "@/lib/confirm";
 import { addSolve, db, deleteSolve, ensureMainSession, getMeta, setMeta, setSotd, updateSolve } from "@/lib/db";
 import { colorsForEvent, DEFAULT_STORED, migrateSettings, screenAverageSpecs, settingsForEvent, type StoredSettings } from "@/lib/settings";
 import { generateMultiBlindScrambles } from "@/lib/scrambles";
-import { formatSolve } from "@/lib/format";
+import { formatSolveParts } from "@/lib/format";
 import { useScramble } from "@/lib/useScramble";
 import { useTimer, type FinishedSolve } from "@/lib/useTimer";
 import { useCompetitionResults } from "@/lib/wca/useCompetitionResults";
@@ -83,7 +84,15 @@ export default function TimerApp({ authEnabled }: { authEnabled: boolean }) {
   const [mbldGenerating, setMbldGenerating] = useState(false);
   /** A finished Multi-Blind attempt waiting for how many cubes were solved: timed, or typed in. */
   const [pendingMulti, setPendingMulti] = useState<(Omit<FinishedSolve, "timing" | "endedAt"> & { endedAt: number | null; timing: TimingMethod }) | null>(null);
-  const [sourceFilter, setSourceFilter] = useState<SourceFilterValue>("all");
+  const [sourceFilter, setSourceFilterState] = useState<SourceFilterValue>("all");
+  // The solve just saved on this device, until it shows up in the list (then it's checked for a new personal best).
+  const [justSavedId, setJustSavedId] = useState<string | null>(null);
+  // A personal best set by the solve just saved: celebrated once on the timer screen, never on load, undo or switching.
+  const [celebration, setCelebration] = useState<{ solveId: string; single: boolean; average: boolean; played: boolean } | null>(null);
+  const forgetCelebration = () => {
+    setJustSavedId(null);
+    setCelebration(null);
+  };
   const competitionResults = useCompetitionResults();
 
   // Restore settings and the last event and sessions used on this device.
@@ -116,10 +125,13 @@ export default function TimerApp({ authEnabled }: { authEnabled: boolean }) {
     void setMeta("settings", next);
   };
   const setEventId = (next: string) => {
+    forgetCelebration();
     setEventIdState(next);
     void setMeta("event", next);
   };
   const selectSession = useCallback((sessionId: string) => {
+    setJustSavedId(null);
+    setCelebration(null);
     setSessionIds((current) => {
       const next = { ...current, [activeEventId]: sessionId };
       void setMeta("sessions", next);
@@ -149,6 +161,9 @@ export default function TimerApp({ authEnabled }: { authEnabled: boolean }) {
   // The solve list's running average: mo3 for mean-of-3 events, ao5 for the rest.
   const rollingSpec = event.format === "mo3" ? MEAN_OF_3 : AVERAGE_OF_5;
   const rolling = useMemo(() => rollingAverages(values, rollingSpec), [values, rollingSpec]);
+  // Which solves set a new best single or average (Multi-Blind: single only), and each against the one before.
+  const pbs = useMemo(() => personalBests(viewSolves, event.format === "best" ? [] : rolling), [viewSolves, event.format, rolling]);
+  const deltas = useMemo(() => solveDeltas(viewSolves, settings.precision === "thousandths" ? 1 : 10), [viewSolves, settings.precision]);
   // Solve of the Day is only for the site owner's account (it feeds their Solve of the Day videos).
   const sotdEnabled = useSignedInWcaId() === OWNER_WCA_ID;
   const sotdMap = useMemo(() => sotdByEventDay(marks), [marks]);
@@ -166,7 +181,8 @@ export default function TimerApp({ authEnabled }: { authEnabled: boolean }) {
   const scrambleText = event.kind === "multi-blind" ? (mbldScrambles ? mbldScrambles.join("\n") : null) : scramble.scramble;
 
   const save = useCallback(async (input: Parameters<typeof addSolve>[0]) => {
-    await addSolve(input);
+    const saved = await addSolve(input);
+    setJustSavedId(saved.id);
     if (event.kind === "multi-blind") setMbldScrambles(null);
     else scramble.next();
     // The solve that completes a temporary session brings up its end (once the timer is idle).
@@ -295,8 +311,26 @@ export default function TimerApp({ authEnabled }: { authEnabled: boolean }) {
   // The buttons under the time act on the solve the time shows, when it was done here.
   const actionSolve = lastSolve && lastSolve.id === lastHomeSolve?.id && writable ? lastSolve : null;
 
-  const lastResult = lastSolve ? formatSolve(lastSolve, settings.precision) : null;
-  const newBest = timer.phase === "idle" && isNewBest(values);
+  const lastResult = lastSolve ? formatSolveParts(lastSolve, settings.precision) : null;
+  // Once the solve just saved is the latest shown, note whether it set a personal best (worked out from what was
+  // saved, so changing its penalty afterwards never sets one off).
+  const lastIndex = viewSolves.length - 1;
+  if (justSavedId !== null && lastSolve?.id === justSavedId) {
+    setJustSavedId(null);
+    setCelebration(pbs.single[lastIndex] || pbs.average[lastIndex] ? { solveId: justSavedId, single: pbs.single[lastIndex], average: pbs.average[lastIndex], played: false } : null);
+  }
+  // Still a personal best as it stands now (a +2 or DNF since, or undoing it, takes it away).
+  const pbNow = celebration && lastSolve?.id === celebration.solveId
+    ? { single: celebration.single && pbs.single[lastIndex], average: celebration.average && pbs.average[lastIndex] }
+    : null;
+  const rollingLabel = event.format === "mo3" ? "mo3" : "ao5";
+  const pbLabel = !pbNow ? null : pbNow.single && pbNow.average ? `New PB single and ${rollingLabel}!` : pbNow.single ? "New PB single!" : pbNow.average ? `New PB ${rollingLabel}!` : null;
+  // Without a new one just now, a quiet note when the latest solve shown is the best single.
+  const bestSingle = timer.phase === "idle" && pbLabel === null && lastIndex > 0 && pbs.single[lastIndex];
+  const markPlayed = () => setCelebration((c) => (c ? { ...c, played: true } : c));
+  const pbNote = pbLabel && (
+    <span key={celebration?.solveId} className={`inline-block font-semibold text-ink-purple ${celebration?.played ? "" : "pb-pop"}`} onAnimationEnd={settings.entry === "typing" ? markPlayed : undefined}>{pbLabel}</span>
+  );
   const goalReached = current && !isMainSession(current) && current.status === "active" && current.goal !== null && ownCount >= current.goal;
   const temporary = current && !isMainSession(current) ? current : null;
   // Never in the middle of a solve: it waits until the timer is idle again.
@@ -426,6 +460,7 @@ export default function TimerApp({ authEnabled }: { authEnabled: boolean }) {
             ) : settings.entry === "typing" ? (
               <>
                 <TypingEntry precision={settings.precision} onSave={saveTyped} disabled={!writable || !scrambleText} />
+                {pbNote && <p className="focus-fade mt-1 text-sm">{pbNote}</p>}
                 <div className="focus-fade mt-2"><LastSolveActions solve={actionSolve} sotdByEventDay={sotdMap} sotdEnabled={sotdEnabled} precision={settings.precision} /></div>
               </>
             ) : (
@@ -436,12 +471,15 @@ export default function TimerApp({ authEnabled }: { authEnabled: boolean }) {
                   inspectionStartedAt={timer.inspectionStartedAt}
                   memoMs={timer.memoMs}
                   lastResult={lastResult}
+                  lastDelta={deltas.at(-1) ?? null}
+                  celebration={pbLabel !== null && celebration && !celebration.played ? { key: celebration.solveId, onPlayed: markPlayed } : null}
                   precision={settings.precision}
                   hideRunningTime={settings.hideRunningTime}
                 />
                 <p className="focus-fade h-6 text-sm">
                   {timer.phase === "idle" && lastSolve?.competition ? <span className="text-ink-gold"><FaTrophy className="inline align-[-2px]" aria-hidden /> {lastSolve.competition.competitionName}</span>
-                    : newBest ? <span className="font-medium text-accent">New best single</span>
+                    : timer.phase === "idle" && pbLabel ? pbNote
+                    : bestSingle ? <span className="font-medium text-ink-purple">Best single</span>
                     : event.kind === "multi-blind" && !mbldScrambles ? <span className="text-muted">Make scrambles to start</span>
                     : timer.phase === "idle" && !actionSolve && <span className="text-muted">{settings.inspection && event.inspection ? "Press space (or touch the timer) to inspect" : "Hold space (or touch the timer), then let go"}</span>}
                 </p>
@@ -469,7 +507,7 @@ export default function TimerApp({ authEnabled }: { authEnabled: boolean }) {
         <aside className={`focus-fade min-h-0 flex-1 flex-col gap-3 border-base-300 p-3 lg:order-1 lg:flex lg:w-80 lg:flex-none lg:border-r ${shownView === "timer" ? "hidden" : "flex"}`}>
           <div className="hidden min-w-0 flex-wrap items-center gap-2 lg:flex">{eventControls}</div>
           <div className={`lg:block ${shownView === "solves" || shownView === "stats" ? "" : "hidden"}`}>
-            <SourceFilter value={sourceFilter} onChange={setSourceFilter} wcaId={competitionResults.wcaId} />
+            <SourceFilter value={sourceFilter} onChange={(next) => { forgetCelebration(); setSourceFilterState(next); }} wcaId={competitionResults.wcaId} />
           </div>
           <div className={`lg:block ${shownView === "stats" ? "" : "hidden"}`}>
             <StatsPanel eventId={activeEventId} format={event.format} stats={stats} solves={viewSolves} precision={settings.precision} onOpenAverage={openAverage} onOpenSolve={openSolveAt} />
@@ -485,7 +523,9 @@ export default function TimerApp({ authEnabled }: { authEnabled: boolean }) {
               eventId={activeEventId}
               solves={viewSolves}
               rolling={rolling}
-              rollingLabel={event.format === "mo3" ? "mo3" : "ao5"}
+              rollingLabel={rollingLabel}
+              pbs={pbs}
+              deltas={deltas}
               sotdSolveIds={sotdSolveIds}
               precision={settings.precision}
               onOpen={(s) => setOpenSolveId(s.id)}
