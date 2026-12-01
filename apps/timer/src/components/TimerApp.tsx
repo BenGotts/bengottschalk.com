@@ -49,7 +49,7 @@ import SettingsDialog, { SettingsPanel } from "./SettingsDialog";
 import { AccountButton, useSignedInWcaId, AccountSession, UnsyncedSolvesDialog } from "./Account";
 import SolveDialog from "./SolveDialog";
 import SolveList from "./SolveList";
-import SplitStats from "./SplitStats";
+import SplitStats from "@/preview-seed/splits"; // PREVIEW-SEED: was `import SplitStats from "./SplitStats";`
 import SotdList from "./SotdList";
 import StatsPanel from "./StatsPanel";
 import TimeDisplay from "./TimeDisplay";
@@ -604,7 +604,8 @@ export default function TimerApp({ authEnabled }: { authEnabled: boolean }) {
           </div>
           <div className={`lg:block ${shownView === "stats" ? "" : "hidden"}`}>
             <StatsPanel eventId={activeEventId} format={event.format} stats={stats} solves={viewSolves} precision={settings.precision} onOpenAverage={openAverage} onOpenSolve={openSolveAt} />
-            <div className="mt-3 empty:hidden"><SplitStats steps={splitSteps} session={viewSolves} all={allSolves} precision={settings.precision} /></div>
+            {/* PREVIEW-SEED: eventId is only for the sample (remove it with the seed). */}
+            <div className="mt-3 empty:hidden"><SplitStats eventId={activeEventId} steps={splitSteps} session={viewSolves} all={allSolves} precision={settings.precision} /></div>
           </div>
           {/* Only worth tabs when there's Solve of the Day to switch to. */}
           <div role="tablist" className={`tabs tabs-box tabs-sm hidden ${sotdEnabled ? "lg:flex" : ""}`}>
