@@ -46,6 +46,7 @@ import TypingEntry from "../TypingEntry";
 import RoundResultCard from "./RoundResultCard";
 import RoundSetup from "./RoundSetup";
 import SimHistory from "./SimHistory";
+import { SampleDataBadge, withSimPreviewSeed } from "@/preview-seed/competition-sim"; // PREVIEW-SEED
 
 /** An attempt just finished, waiting to be signed. */
 interface Pending {
@@ -141,11 +142,12 @@ export default function SimApp({ authEnabled }: { authEnabled: boolean }) {
 
   const allSolves = useEventSolves(activeEventId);
   const sessions = useLiveQuery(() => db.sessions.where("eventId").equals(activeEventId).toArray(), [activeEventId]) ?? NO_SESSIONS;
-  const historySolves: readonly Solve[] = allSolves;
+  const seeded = useMemo(() => withSimPreviewSeed(activeEventId, allSolves, sessions), [activeEventId, allSolves, sessions]); // PREVIEW-SEED
+  const historySolves: readonly Solve[] = seeded.solves; // PREVIEW-SEED (without the seed: allSolves)
   const practice = useMemo(() => {
-    const main = sessions.find((s) => s.id === mainSessionId(activeEventId));
+    const main = sessions.find((s) => s.id === mainSessionId(activeEventId)) ?? seeded.sessions.find((s) => s.id === mainSessionId(activeEventId)); // PREVIEW-SEED (without the seed: no "?? seeded…")
     return main ? sessionSolves(main, sessions, historySolves).filter((s) => !s.sim && s.source === "home") : [];
-  }, [sessions, historySolves, activeEventId]);
+  }, [sessions, historySolves, activeEventId, seeded]); // PREVIEW-SEED (without the seed: no "seeded")
 
   const start = async () => {
     if (!config || !setup) return;
@@ -266,6 +268,7 @@ export default function SimApp({ authEnabled }: { authEnabled: boolean }) {
       <header className="focus-fade flex shrink-0 flex-wrap items-center gap-3 border-b border-base-300 bg-base-200 px-3 py-2">
         <Link href="/" className="btn btn-ghost btn-sm"><FaArrowLeft aria-hidden /> Timer</Link>
         <h1 className="flex items-center gap-2 font-semibold"><FaMedal className="text-primary" aria-hidden /> Competition simulation</h1>
+        {seeded.sample && !live && <SampleDataBadge />}{/* PREVIEW-SEED */}
         <div className="ml-auto">{!live && <EventPicker eventId={activeEventId} onChange={setEventId} />}</div>
       </header>
 
