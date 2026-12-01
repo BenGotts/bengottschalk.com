@@ -65,6 +65,8 @@ export interface PhoneResult {
   memoMs: number | null;
   /** When each step but the last ended, from the start. Older phones only send `memoMs`. */
   splitsMs?: number[];
+  /** How much inspection was used. Phones on an older version of the timer don't send it. */
+  inspectionMs?: number | null;
   /** Wall-clock times, from the phone's clock. */
   startedAt: number;
   endedAt: number;

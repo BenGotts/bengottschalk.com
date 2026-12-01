@@ -49,6 +49,8 @@ export interface PadResult {
   penalty: Penalty;
   /** When each step but the last ended, from the start. */
   splitsMs: number[];
+  /** How much inspection was used before the solve started; null without inspection. */
+  inspectionMs: number | null;
   /** In the caller's clock, like the touch times. */
   startedAt: number;
   endedAt: number;
@@ -150,10 +152,12 @@ export function padReduce(state: PadState, action: PadAction, config: PadConfig)
       if (state.splitsMs.length < config.splits) {
         return { state: { ...next, fresh: NONE, splitsMs: [...state.splitsMs, Math.round(elapsed)], awaitingClear: true } };
       }
-      const penalty = state.inspectionStartedAt === null ? "none" : inspectionPenalty(state.startedAt - state.inspectionStartedAt);
+      const inspected = state.inspectionStartedAt === null ? null : state.startedAt - state.inspectionStartedAt;
+      const penalty = inspected === null ? "none" : inspectionPenalty(inspected);
+      const inspectionMs = inspected === null ? null : Math.round(inspected);
       return {
         state: { ...next, phase: "stopped", fresh: NONE },
-        result: { timeMs: Math.round(elapsed), penalty, splitsMs: state.splitsMs, startedAt: state.startedAt, endedAt: action.time },
+        result: { timeMs: Math.round(elapsed), penalty, splitsMs: state.splitsMs, inspectionMs, startedAt: state.startedAt, endedAt: action.time },
       };
     }
 

@@ -119,6 +119,8 @@ export const solve = pgTable("solve", {
   timing: text("timing").$type<TimingMethod>(),
   /** A simulated competition round's attempt (round id, attempt number, the round's settings); null for every other solve. */
   sim: jsonb("sim").$type<SimAttempt>(),
+  /** How much inspection was used (ms), for solves timed with inspection on; null otherwise and on older solves. */
+  inspectionMs: integer("inspection_ms"),
   createdAt: ms("created_at").notNull(),
   updatedAt: ms("updated_at").notNull(),
   deletedAt: ms("deleted_at"),

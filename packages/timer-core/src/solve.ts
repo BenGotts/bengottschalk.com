@@ -130,6 +130,12 @@ export interface Solve {
   memoMs: number | null;
   /** Split timing: the steps and when each ended (see splits.ts). Missing on solves that weren't split, and on older ones. */
   splits?: SolveSplits | null;
+  /**
+   * How much of the 15 seconds' inspection was used before the solve
+   * started (more than 15 s for a +2 or DNF). Only for solves timed here
+   * with inspection on; missing or null otherwise, and on older solves.
+   */
+  inspectionMs?: number | null;
   /** FMC: the solution and its move count. */
   fmc: FmcRecord | null;
   /** Multi-Blind: cubes solved out of attempted. */

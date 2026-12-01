@@ -86,6 +86,8 @@ const solveRecord = z.object({
       cubes: z.number().int().positive().optional(),
     }),
   }).nullable().optional(),
+  // Newer too: older versions don't send it, and it stays as stored.
+  inspectionMs: z.number().int().nonnegative().nullable().optional(),
   createdAt: ms,
   updatedAt: ms,
   deletedAt: nullableMs,
@@ -129,7 +131,7 @@ export type TimerSyncResponse = SyncResponse<TimerSession, Solve, SotdMark>;
  * timer doesn't send them, so an edit from it keeps the stored value instead
  * of clearing it.
  */
-const KEPT_WHEN_NOT_SENT = new Set(["timing", "sim", "splits"]);
+const KEPT_WHEN_NOT_SENT = new Set(["timing", "sim", "splits", "inspectionMs"]);
 
 /** `SET col = excluded.col` for every column but the key, plus a new change cursor. */
 export function updateFromExcluded(table: PgTable, keys: string[]): Record<string, SQL> {

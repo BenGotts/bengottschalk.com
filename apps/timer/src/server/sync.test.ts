@@ -47,12 +47,12 @@ async function signIn(email: string): Promise<Headers> {
 const solve = (id: string, updatedAt: number, overrides: Partial<Solve> = {}): Solve => ({
   id, eventId: "333", sessionId: "main-333", timeMs: 10_000, penalty: "none", scramble: "R U", comment: "",
   startedAt: updatedAt, endedAt: null, source: "home", competition: null, memoMs: null, fmc: null, multi: null,
-  entry: "timer", timing: "keyboard", sim: null, splits: null, createdAt: updatedAt, updatedAt, deletedAt: null, ...overrides,
+  entry: "timer", timing: "keyboard", sim: null, splits: null, inspectionMs: null, createdAt: updatedAt, updatedAt, deletedAt: null, ...overrides,
 });
 
-/** A solve as an older version of the timer sends it: no `timing`, `sim` or `splits`. */
+/** A solve as an older version of the timer sends it: no `timing`, `sim`, `splits` or `inspectionMs`. */
 const olderSolve = (id: string, updatedAt: number, overrides: Partial<Solve> = {}): Solve => {
-  const { timing: _timing, sim: _sim, splits: _splits, ...rest } = solve(id, updatedAt, overrides);
+  const { timing: _timing, sim: _sim, splits: _splits, inspectionMs: _inspection, ...rest } = solve(id, updatedAt, overrides);
   return rest;
 };
 
@@ -175,6 +175,14 @@ describe("POST /api/sync", () => {
     // Splits that don't fit their steps are turned away.
     const bad = JSON.stringify({ cursor: start, changes: { ...empty, solves: [solve("p2", 700, { splits: { steps: ["Cross", "F2L", "LL"], atMs: [900] } })] } });
     expect((await sync(alice, bad)).status).toBe(400);
+  });
+
+  it("keeps the inspection a solve used, even when an older version of the timer edits it", async () => {
+    const start = (await sync(alice, { cursor: 0, changes: empty })).data.cursor;
+    const inspected = await sync(alice, { cursor: start, changes: { ...empty, solves: [solve("i1", 500, { inspectionMs: 8420 })] } });
+    expect(inspected.data.changes.solves[0].inspectionMs).toBe(8420);
+    const edited = await sync(alice, { cursor: inspected.data.cursor, changes: { ...empty, solves: [olderSolve("i1", 600, { penalty: "+2" })] } });
+    expect(edited.data.changes.solves[0]).toMatchObject({ penalty: "+2", inspectionMs: 8420 });
   });
 
   it("accepts timing methods a newer timer adds, but not nonsense", async () => {
