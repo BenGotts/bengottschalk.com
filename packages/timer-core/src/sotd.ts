@@ -8,6 +8,7 @@ import { formatAverage, formatTime, type Precision } from "./time";
 import { timerEvent } from "./events";
 import { formatRoundAverage, ordinal, roundName } from "./competition";
 import { localDate } from "./zone";
+import { stepTimes } from "./splits";
 
 export interface SotdMark {
   /** The marked solve's event: each event has its own Solve of the Day. */
@@ -92,6 +93,8 @@ export function sotdClipboardText({ solve, ao5, ao12, wasPersonalBest, sessionNa
   }
   if (solve.multi) lines.push(`Cubes: ${solve.multi.solved}/${solve.multi.attempted}`);
   if (solve.memoMs !== null) lines.push(`Memo: ${formatTime(solve.memoMs, precision)}`);
+  const steps = solve.splits ? stepTimes(solve) : null;
+  if (steps) lines.push(`Splits: ${steps.map(({ step, ms }) => `${step} ${formatTime(ms, precision)}`).join(", ")}`);
   lines.push(`Scramble: ${solve.scramble || (comp ? "not known (the WCA doesn't say which scramble set a competitor had)" : "")}`);
   if (solve.fmc) lines.push(`Solution: ${solve.fmc.solution}`);
   if (!comp) {
