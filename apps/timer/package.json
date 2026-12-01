@@ -16,6 +16,8 @@
     "db:migrate": "drizzle-kit migrate"
   },
   "dependencies": {
+    "@ably/pubsub-device": "^3.3.0",
+    "@ably/pubsub-server": "^3.3.0",
     "@bengottschalk/content": "*",
     "@bengottschalk/theme": "*",
     "@bengottschalk/timer-core": "*",
