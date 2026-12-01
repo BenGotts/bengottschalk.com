@@ -18,6 +18,7 @@ import { db, getMeta, setMeta } from "@/lib/db";
 import { DEFAULT_SETTINGS, migrateSettings } from "@/lib/settings";
 import EventPractice from "./EventPractice";
 import PracticeLog from "./PracticeLog";
+import { usePracticeSample } from "@/preview-seed/practice-analytics"; // PREVIEW-SEED
 
 /** How far back the view looks, in days (null: everything). */
 const RANGES = [
@@ -60,7 +61,8 @@ export default function PracticeApp() {
     });
   }, []);
 
-  const all = useMemo(() => practiceSolves(stored ?? NO_SOLVES, { includeCompetition }), [stored, includeCompetition]);
+  const sample = usePracticeSample(); // PREVIEW-SEED
+  const all = useMemo(() => practiceSolves(sample.solves ?? stored ?? NO_SOLVES, { includeCompetition }), [sample.solves, stored, includeCompetition]); // PREVIEW-SEED
 
   // The day the view was opened (it only changes on a reload).
   const [today] = useState(() => localDate(Date.now()));
@@ -98,6 +100,7 @@ export default function PracticeApp() {
       <header className="sticky top-0 z-10 flex flex-wrap items-center gap-x-3 gap-y-2 border-b border-base-300 bg-base-200 px-3 py-2 lg:h-14 lg:py-0">
         <Link href="/" className="btn btn-ghost btn-sm gap-1.5" aria-label="Back to the timer"><FaArrowLeft aria-hidden /> Timer</Link>
         <h1 className="flex items-center gap-2 text-base font-semibold"><FaChartLine className="text-primary" aria-hidden /> Practice</h1>
+        {sample.badge /* PREVIEW-SEED */}
         <label className="ml-auto flex items-center gap-2 text-sm">
           <span className="sr-only">Range</span>
           <select className="select select-sm w-auto" value={rangeId} onChange={(e) => setRangeId(RANGES.find((r) => r.id === e.target.value)?.id ?? "8w")}>
