@@ -24,6 +24,7 @@ import { useTimer, type FinishedSolve } from "@/lib/useTimer";
 import { usePhonePad } from "@/lib/pad/usePhonePad";
 import { pacingShowsBar } from "@/lib/pacing";
 import { usePacing } from "@/lib/usePacing";
+import { isPacingSeed, PacingSeedBadge, usePacingSeed } from "@/preview-seed/pacing-inspection"; // PREVIEW-SEED
 import { usePadInvite, useTouchDevice } from "@/lib/pad/account";
 import { useCompetitionResults } from "@/lib/wca/useCompetitionResults";
 import { CompetitionResultsContext } from "@/lib/wca/competitionResultsContext";
@@ -149,7 +150,7 @@ export default function TimerApp({ authEnabled }: { authEnabled: boolean }) {
 
   const sessions = useLiveQuery(() => db.sessions.where("eventId").equals(activeEventId).toArray(), [activeEventId]) ?? NO_SESSIONS;
   // Kept in memory and patched as solves change, rather than read again after every save (see useEventSolves).
-  const allSolves = useEventSolves(activeEventId);
+  const allSolves = usePacingSeed(activeEventId, useEventSolves(activeEventId)); // PREVIEW-SEED: was useEventSolves(activeEventId)
   const marks = useLiveQuery(() => db.sotdMarks.toArray(), []) ?? NO_MARKS;
 
   const main = sessions.find((s) => s.id === mainSessionId(activeEventId)) ?? null;
@@ -174,7 +175,8 @@ export default function TimerApp({ authEnabled }: { authEnabled: boolean }) {
   );
   const viewSolves = filtered.mapped.to;
   // Shortcuts act on the latest solve done here (competition attempts are read-only).
-  const lastHomeSolve = useMemo(() => sessionView.findLast((s) => s.source === "home" && s.sessionId === current?.id) ?? null, [sessionView, current]);
+  // PREVIEW-SEED: `&& !isPacingSeed(s)` keeps sample solves out of the shortcuts
+  const lastHomeSolve = useMemo(() => sessionView.findLast((s) => s.source === "home" && s.sessionId === current?.id && !isPacingSeed(s)) ?? null, [sessionView, current]);
   const values = useCarriedMemo<Mapped<Solve, number>>((previous) => updateMapped(previous, viewSolves, solveValue), [viewSolves]).to;
   // The averages the timer screen shows (a setting), worked out along with the usual ones.
   const screenSpecs = useMemo(() => screenAverageSpecs(settings, event.format), [settings, event.format]);
@@ -348,7 +350,8 @@ export default function TimerApp({ authEnabled }: { authEnabled: boolean }) {
   }, [phase, padBusy, padCancel, lastHomeSolve, sotdMap, sotdEnabled, scramble, settings.precision]);
 
   const openSolve = useMemo(() => (openSolveId === null ? null : allSolves.find((s) => s.id === openSolveId) ?? null), [allSolves, openSolveId]);
-  const openSolveReadOnly = openSolve ? !sessions.some((s) => s.id === openSolve.sessionId && acceptsSolves(s)) : true;
+  // PREVIEW-SEED: `isPacingSeed(openSolve) ||` makes sample solves read-only
+  const openSolveReadOnly = openSolve ? isPacingSeed(openSolve) || !sessions.some((s) => s.id === openSolve.sessionId && acceptsSolves(s)) : true;
 
   const sotdDetails = useCallback((solve: Solve): SotdDetails => {
     const session = sessions.find((s) => s.id === solve.sessionId);
@@ -695,6 +698,7 @@ export default function TimerApp({ authEnabled }: { authEnabled: boolean }) {
           onOpenSolve={(s) => setOpenSolveId(s.id)}
         />
       )}
+      <PacingSeedBadge eventId={activeEventId} />{/* PREVIEW-SEED */}
       <SettingsDialog open={dialog === "settings"} onClose={closeDialog} stored={storedSettings} eventId={activeEventId} onChange={setSettings} onImportCsTimer={openImport} authEnabled={authEnabled} />
       <ImportDialog open={dialog === "import"} onClose={closeDialog} />
       <PhonePadDialog open={dialog === "phone"} onClose={() => setDialog(null)} pad={pad} />
