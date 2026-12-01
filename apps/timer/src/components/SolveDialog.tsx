@@ -15,6 +15,7 @@ import { formatDateTime, formatDay, formatSolveWithPoints, multiPointsText } fro
 import Modal from "./Modal";
 import type { ColorScheme } from "@/lib/colorSchemes";
 import ScrambleImage from "./ScrambleImage";
+import SolveSplits from "./SolveSplits";
 
 interface Props {
   solve: Solve | null;
@@ -143,7 +144,6 @@ function SolveDetails({ solve, onClose, precision, sotdByEventDay, sotdEnabled, 
             </dd>
           </>
         )}
-        {solve.memoMs !== null && <><dt className="text-muted">Memo</dt><dd className="timer-digits">{formatTime(solve.memoMs, precision)}</dd></>}
         {solve.multi && (
           <>
             <dt className="text-muted">Cubes</dt><dd className="timer-digits">{solve.multi.solved}/{solve.multi.attempted}</dd>
@@ -153,6 +153,9 @@ function SolveDetails({ solve, onClose, precision, sotdByEventDay, sotdEnabled, 
         )}
         <dt className="text-muted">Timed with</dt><dd>{TIMING_LABELS[timingOf(solve)]}</dd>
       </dl>
+
+      {/* Split timing (a blindfolded memo split shows as Memo / Exec). */}
+      <SolveSplits solve={solve} precision={precision} />
 
       <div>
         <div className="mb-1 text-xs text-muted">Scramble</div>

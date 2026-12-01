@@ -18,6 +18,10 @@
 // and a hold begun then starts the solve if the scramble is there by the time
 // the key or finger lets go. On a touch screen only the first finger down
 // counts; others that land during a hold are ignored.
+//
+// With split timing (`splits` > 0), the first presses while running each end
+// a step instead of stopping (see splits.ts in timer-core): the timer keeps
+// running, and the press after the last split stops it.
 
 import { useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
 import { inspectionPenalty } from "@bengottschalk/timer-core/pad";
@@ -28,7 +32,8 @@ export type TimerPhase = "idle" | "inspecting" | "holding" | "ready" | "running"
 export interface FinishedSolve {
   timeMs: number;
   penalty: Penalty;
-  memoMs: number | null;
+  /** When each step but the last ended, from the start (empty without split timing). */
+  splitsMs: number[];
   startedAt: number;
   endedAt: number;
   /** What started the solve: the space bar or a touch on the screen. */
@@ -45,7 +50,8 @@ interface Options {
   canStart: boolean;
   inspection: boolean;
   holdMs: number;
-  memoSplit: boolean;
+  /** How many presses while running end a step before the one that stops: the steps less one, or 0 for no splits. */
+  splits: number;
   voice: boolean;
   /** Called the moment a solve starts (so the caller can note the scramble it started on). */
   onStart?: () => void;
@@ -86,13 +92,13 @@ function speak(text: string) {
   }
 }
 
-export function useTimer({ enabled, canStart, inspection, holdMs, memoSplit, voice, onStart, onFinish }: Options) {
+export function useTimer({ enabled, canStart, inspection, holdMs, splits, voice, onStart, onFinish }: Options) {
   const [phase, setPhase] = useState<TimerPhase>("idle");
   const phaseRef = useRef<TimerPhase>("idle");
   const startRef = useRef(0);
   const startMethodRef = useRef<StartMethod>("keyboard");
   const inspectionStartRef = useRef<number | null>(null);
-  const memoRef = useRef<number | null>(null);
+  const splitsRef = useRef<number[]>([]);
   const pointerRef = useRef<number | null>(null);
   const holdTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
   /** When the current hold began (the press's timestamp). */
@@ -100,13 +106,13 @@ export function useTimer({ enabled, canStart, inspection, holdMs, memoSplit, voi
   const calloutTimers = useRef<ReturnType<typeof setTimeout>[]>([]);
   const [startedAt, setStartedAt] = useState(0);
   const [inspectionStartedAt, setInspectionStartedAt] = useState<number | null>(null);
-  const [memoMs, setMemoMs] = useState<number | null>(null);
+  const [splitsMs, setSplitsMs] = useState<number[]>([]);
   // The latest options, read by the input handlers without re-binding them.
   // Updated before the browser can send more input, so a release always sees the scramble on screen.
-  const optionsRef = useRef({ canStart, inspection, holdMs, memoSplit, voice, onStart, onFinish });
+  const optionsRef = useRef({ canStart, inspection, holdMs, splits, voice, onStart, onFinish });
   useLayoutEffect(() => {
-    optionsRef.current = { canStart, inspection, holdMs, memoSplit, voice, onStart, onFinish };
-  }, [canStart, inspection, holdMs, memoSplit, voice, onStart, onFinish]);
+    optionsRef.current = { canStart, inspection, holdMs, splits, voice, onStart, onFinish };
+  }, [canStart, inspection, holdMs, splits, voice, onStart, onFinish]);
 
   const go = useCallback((next: TimerPhase) => {
     phaseRef.current = next;
@@ -141,9 +147,9 @@ export function useTimer({ enabled, canStart, inspection, holdMs, memoSplit, voi
   const press = useCallback((time: number) => {
     const current = phaseRef.current;
     if (current === "running") {
-      if (optionsRef.current.memoSplit && memoRef.current === null) {
-        memoRef.current = time - startRef.current;
-        setMemoMs(memoRef.current);
+      if (splitsRef.current.length < optionsRef.current.splits) {
+        splitsRef.current = [...splitsRef.current, Math.round(time - startRef.current)];
+        setSplitsMs(splitsRef.current);
         return;
       }
       const elapsed = Math.round(time - startRef.current);
@@ -153,7 +159,7 @@ export function useTimer({ enabled, canStart, inspection, holdMs, memoSplit, voi
       optionsRef.current.onFinish({
         timeMs: elapsed,
         penalty,
-        memoMs: memoRef.current === null ? null : Math.round(memoRef.current),
+        splitsMs: splitsRef.current,
         startedAt: wallClock(startRef.current),
         endedAt: wallClock(time),
         timing: startMethodRef.current,
@@ -191,8 +197,8 @@ export function useTimer({ enabled, canStart, inspection, holdMs, memoSplit, voi
       clearCallouts();
       startRef.current = time;
       startMethodRef.current = method;
-      memoRef.current = null;
-      setMemoMs(null);
+      splitsRef.current = [];
+      setSplitsMs([]);
       setStartedAt(time);
       go("running");
       optionsRef.current.onStart?.();
@@ -324,8 +330,10 @@ export function useTimer({ enabled, canStart, inspection, holdMs, memoSplit, voi
       // Nor do touches on the stats cards and other areas marked off from the timer (they only stop a running solve).
       if (!running && e.target instanceof Element && e.target.closest("[data-timer-ignore]")) return;
       // Only the first finger down counts: another landing mid-hold (or while the stopping finger is still down) is
-      // ignored, so the solve starts when the first one lifts. Any touch still stops a running solve.
-      if (pointerRef.current !== null && !running) return;
+      // ignored, so the solve starts when the first one lifts. Any touch still stops a running solve, but one
+      // that would only end a step needs the last finger lifted first, so two fingers landing together end one step.
+      const splitting = running && splitsRef.current.length < optionsRef.current.splits;
+      if (pointerRef.current !== null && (!running || splitting)) return;
       pointerRef.current = e.pointerId;
       // This touch stops the solve: its click (sent after the finger lifts) mustn't reach a button.
       if (running) swallowClickRef.current = { until: Number.POSITIVE_INFINITY };
@@ -349,5 +357,5 @@ export function useTimer({ enabled, canStart, inspection, holdMs, memoSplit, voi
     },
   };
 
-  return { phase, startedAt, inspectionStartedAt, memoMs, surfaceHandlers, cancel };
+  return { phase, startedAt, inspectionStartedAt, splitsMs, surfaceHandlers, cancel };
 }

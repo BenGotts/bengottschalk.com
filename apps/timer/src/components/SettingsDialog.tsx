@@ -4,6 +4,7 @@ import { memo, useState } from "react";
 import { FaArrowRotateLeft, FaPlus, FaXmark } from "react-icons/fa6";
 import { timerEvent, type EventFormat } from "@bengottschalk/timer-core/events";
 import { parseAverageLabel } from "@bengottschalk/timer-core/stats";
+import { canSplit } from "@bengottschalk/timer-core/splits";
 import { localDate } from "@bengottschalk/timer-core/zone";
 import { COLOR_FAMILIES, colorFamilyFor, type ColorFamily, type ColorScheme } from "@/lib/colorSchemes";
 import { exportBackup, importBackup } from "@/lib/db";
@@ -14,6 +15,7 @@ import {
 import { AccountSettings } from "./Account";
 import Modal from "./Modal";
 import ScrambleImage from "./ScrambleImage";
+import SplitStepsField from "./SplitStepsField";
 import ThemeToggle from "./ThemeToggle";
 
 interface PanelProps {
@@ -119,8 +121,16 @@ function SettingsPanelInner({ stored, eventId, onChange, onImportCsTimer, authEn
           <Toggle label="Say “8 seconds” and “12 seconds”" checked={shown.inspectionVoice} onChange={(v) => setGlobalOnly("inspectionVoice", v)} disabled={!shown.inspection} />
         )}
         <Toggle label="Hide the time while solving" checked={shown.hideRunningTime} onChange={(v) => setPerEvent("hideRunningTime", v)} own={own("hideRunningTime")} />
-        {(scope === "all" || event.blindfolded) && (
-          <Toggle label="Blindfolded: split memo with the first press" checked={shown.bldMemoSplit} onChange={(v) => setPerEvent("bldMemoSplit", v)} own={own("bldMemoSplit")} />
+        {(scope === "all" || canSplit(eventId)) && (
+          <Toggle label="Split timing: each press while solving ends a step" checked={shown.splits} onChange={(v) => setPerEvent("splits", v)} own={own("splits")} />
+        )}
+        {canSplit(eventId) && (
+          <SplitStepsField
+            eventId={eventId}
+            value={stored.events[eventId]?.splitSteps ?? null}
+            onChange={(steps) => onChange(setForEvent(stored, eventId, "splitSteps", steps ?? undefined))}
+            disabled={!settingsForEvent(stored, eventId).splits}
+          />
         )}
         <Row label="Hold before starting" own={own("holdMs")}>
           <select className="select select-sm w-32" value={shown.holdMs} onChange={(e) => setPerEvent("holdMs", Number(e.target.value))}>

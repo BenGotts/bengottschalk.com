@@ -11,6 +11,7 @@ import { useCallback, useEffect, useRef, useState, useSyncExternalStore } from "
 import Link from "next/link";
 import { FaCube, FaHand, FaRightFromBracket } from "react-icons/fa6";
 import { initialPadState, inspectionPenalty, padReduce, type PadAction, type PadConfig, type PadSide, type PadState } from "@bengottschalk/timer-core/pad";
+import { MEMO_STEPS, splitNote } from "@bengottschalk/timer-core/splits";
 import { formatRunning, formatTime, type Precision } from "@bengottschalk/timer-core/time";
 import { TIMER_NAME } from "@bengottschalk/content/site";
 import { usePadInvite } from "@/lib/pad/account";
@@ -19,7 +20,7 @@ import { CODE_LENGTH, deviceId, GONE_AFTER_MS, HEARTBEAT_MS, normalizeCode, RESE
 import Modal from "../Modal";
 import ScrambleImage from "../ScrambleImage";
 
-const DEFAULT_CONFIG: PadConfig = { inspection: false, holdMs: 550, memoSplit: false };
+const DEFAULT_CONFIG: PadConfig = { inspection: false, holdMs: 550, splits: 0 };
 
 const never = () => () => {};
 /** The code in the address (?code=…), or undefined while rendering on the server, where it isn't known. */
@@ -206,7 +207,8 @@ function Pads({ code, onLeave }: { code: string; onLeave: () => void }) {
       phase: state.phase,
       inspectingForMs: state.inspectionStartedAt === null ? null : Math.round(now - state.inspectionStartedAt),
       runningForMs: state.phase === "running" && state.startedAt !== null ? Math.round(now - state.startedAt) : null,
-      memoMs: state.memoMs,
+      memoMs: state.splitsMs[0] ?? null,
+      splitsMs: state.splitsMs,
     });
   }, [send]);
 
@@ -235,12 +237,12 @@ function Pads({ code, onLeave }: { code: string; onLeave: () => void }) {
       }
     }
     if (result) {
-      const message: PhoneResult = { t: "result", id: crypto.randomUUID(), ...result, startedAt: wallClock(result.startedAt), endedAt: wallClock(result.endedAt) };
+      const message: PhoneResult = { t: "result", id: crypto.randomUUID(), ...result, memoMs: result.splitsMs[0] ?? null, startedAt: wallClock(result.startedAt), endedAt: wallClock(result.endedAt) };
       setLast(message);
       setPending([...pendingRef.current, message]);
       send(message);
     }
-    if (state.phase !== before.phase || state.memoMs !== before.memoMs) sendPhase();
+    if (state.phase !== before.phase || state.splitsMs !== before.splitsMs) sendPhase();
   }, [send, sendPhase, setPending]);
 
   useEffect(() => {
@@ -264,7 +266,8 @@ function Pads({ code, onLeave }: { code: string; onLeave: () => void }) {
     setInUse(false);
     if (msg.t === "state") {
       const { t: _t, to: _to, ...state } = msg;
-      configRef.current = { inspection: state.inspection, holdMs: state.holdMs, memoSplit: state.memoSplit };
+      // A computer from before split timing only says whether there's a memo split.
+      configRef.current = { inspection: state.inspection, holdMs: state.holdMs, splits: state.steps ? Math.max(0, state.steps.length - 1) : state.memoSplit ? 1 : 0 };
       setComputer(state);
       // Just (re)connected: anything still unsent goes now.
       if (firstContact) for (const result of pendingRef.current) send(result);
@@ -342,6 +345,9 @@ function Pads({ code, onLeave }: { code: string; onLeave: () => void }) {
 
   const phase = machine.phase;
   const precision = computer?.precision ?? "hundredths";
+  // Split timing: the steps (a computer from before it may only say there's a memo split), and the one the next cover ends.
+  const steps = computer?.steps ?? (computer?.memoSplit ? MEMO_STEPS : null);
+  const endingStep = steps && machine.splitsMs.length < steps.length - 1 ? steps[machine.splitsMs.length] : null;
   const inspecting = machine.inspectionStartedAt !== null && (phase === "inspecting" || phase === "holding" || phase === "ready");
   const now = useFrameClock(phase === "running" || inspecting);
   const solving = phase !== "idle" && phase !== "stopped";
@@ -363,7 +369,7 @@ function Pads({ code, onLeave }: { code: string; onLeave: () => void }) {
     : phase === "inspecting" ? "Both hands on the pads when you’re ready"
     : phase === "holding" ? "Hold…"
     : phase === "ready" ? "Lift to start"
-    : phase === "running" ? (computer?.memoSplit && machine.memoMs === null ? "Both hands down to end memo" : "Both hands on the pads to stop")
+    : phase === "running" ? (endingStep !== null ? `Both hands down to end ${endingStep}` : "Both hands on the pads to stop")
     : "Saved";
 
   const light = phase === "ready" ? "green" : phase === "holding" ? "red" : null;
@@ -394,7 +400,7 @@ function Pads({ code, onLeave }: { code: string; onLeave: () => void }) {
           </div>
           <div className="w-full rounded-box border border-base-content/10 bg-base-100 px-2 py-3" aria-live={solving ? "off" : "polite"}>
             <div className={`timer-digits whitespace-nowrap text-[clamp(1.5rem,8vw,3.5rem)] font-medium leading-none landscape:text-[clamp(1.75rem,7vh,4rem)] ${color}`} data-testid="pad-time">{display}</div>
-            <div className="timer-digits mt-1 h-4 text-xs text-muted">{phase === "running" && machine.memoMs !== null ? `memo ${formatTime(machine.memoMs, precision)}` : ""}</div>
+            <div className="timer-digits mt-1 h-4 text-xs text-muted">{phase === "running" ? splitNote(steps, machine.splitsMs, precision) ?? "" : ""}</div>
           </div>
           <p className="min-h-10 text-xs text-muted" data-testid="pad-hint">{hint}</p>
         </div>

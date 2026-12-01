@@ -4,7 +4,7 @@ import { averageLabel } from "@bengottschalk/timer-core/stats";
 import { timerEvent } from "@bengottschalk/timer-core/events";
 import {
   DEFAULT_SETTINGS, DEFAULT_STORED, eventOverrides, migrateSettings, resetEvent, screenAverageSpecs, setEventColors, setFamilyColors, setForEvent, setGlobal, settingsForEvent,
-  sortAverageLabels,
+  sortAverageLabels, splitStepsFor,
 } from "./settings";
 
 const shownFor = (stored: Parameters<typeof settingsForEvent>[0], eventId: string) =>
@@ -62,6 +62,28 @@ describe("settings", () => {
     const stored = migrateSettings(saved);
     expect(stored.global).toEqual({ ...DEFAULT_SETTINGS, holdMs: 0 });
     expect(stored.events).toEqual({ sq1: { inspection: false } });
+  });
+
+  it("reads the old blindfolded memo split as split timing for blindfolded events", () => {
+    const stored = migrateSettings({ version: 2, global: { bldMemoSplit: true }, events: { "444bf": { bldMemoSplit: false }, sq1: { bldMemoSplit: true, holdMs: 0 } } });
+    expect(stored.global).toEqual(DEFAULT_SETTINGS);
+    expect(stored.events["333bf"]).toEqual({ splits: true });
+    expect(stored.events["444bf"]).toEqual({ splits: false });
+    expect(stored.events.sq1).toEqual({ holdMs: 0 });
+    expect(stored.events["333"]).toBeUndefined();
+    expect(splitStepsFor(settingsForEvent(stored, "333bf"), "333bf")).toEqual(["Memo", "Exec"]);
+    expect(migrateSettings({ bldMemoSplit: false }).events).toEqual({});
+  });
+
+  it("splits with an event's own steps, its default ones, or not at all", () => {
+    let stored = setForEvent(DEFAULT_STORED, "333", "splits", true);
+    expect(splitStepsFor(settingsForEvent(stored, "333"), "333")).toEqual(["Cross", "F2L", "LL"]);
+    expect(splitStepsFor(settingsForEvent(stored, "sq1"), "sq1")).toBeNull();
+    stored = setForEvent(stored, "333", "splitSteps", ["Cross", "F2L", "OLL", "PLL"]);
+    expect(splitStepsFor(settingsForEvent(stored, "333"), "333")).toEqual(["Cross", "F2L", "OLL", "PLL"]);
+    stored = setGlobal(stored, "splits", true);
+    expect(splitStepsFor(settingsForEvent(stored, "333fm"), "333fm")).toBeNull();
+    expect(splitStepsFor(settingsForEvent(stored, "sq1"), "sq1")).toEqual(["Cubeshape", "CSP", "OBL", "PBL"]);
   });
 
   it("uses an event's own values where it has them, and the global ones otherwise", () => {

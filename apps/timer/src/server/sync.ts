@@ -60,6 +60,11 @@ const solveRecord = z.object({
     averageRecord: z.string().max(10).nullable().optional(),
   }).nullable().default(null),
   memoMs: z.number().int().nonnegative().nullable(),
+  // Split timing (splits.ts in timer-core). Newer: older versions don't send it, and it stays as stored (see KEPT_WHEN_NOT_SENT).
+  splits: z.object({
+    steps: z.array(z.string().min(1).max(40)).min(2).max(12),
+    atMs: z.array(z.number().int().nonnegative()).max(11),
+  }).refine((s) => s.atMs.length === s.steps.length - 1, "One split per step but the last.").nullable().optional(),
   // `notes` (the attempt's scratch pad) is newer: older versions leave it out.
   fmc: z.object({ solution: z.string().max(2_000), moves: z.number().int().nonnegative(), notes: z.string().max(20_000).optional() }).nullable(),
   multi: z.object({ solved: z.number().int().nonnegative(), attempted: z.number().int().nonnegative() }).nullable(),
@@ -110,7 +115,7 @@ export type TimerSyncResponse = SyncResponse<TimerSession, Solve, SotdMark>;
  * timer doesn't send them, so an edit from it keeps the stored value instead
  * of clearing it.
  */
-const KEPT_WHEN_NOT_SENT = new Set(["timing"]);
+const KEPT_WHEN_NOT_SENT = new Set(["timing", "splits"]);
 
 /** `SET col = excluded.col` for every column but the key, plus a new change cursor. */
 export function updateFromExcluded(table: PgTable, keys: string[]): Record<string, SQL> {

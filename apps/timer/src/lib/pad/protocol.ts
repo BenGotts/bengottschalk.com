@@ -22,7 +22,10 @@ export interface ComputerState {
   eventName: string;
   inspection: boolean;
   holdMs: number;
+  /** A memo split (one split): what versions of the phone page from before split timing read. */
   memoSplit: boolean;
+  /** Split timing: the steps a solve is split into (none for no splits). Older computers don't send it. */
+  steps?: string[];
   precision: Precision;
   /** The scramble the next solve is for (several lines for Multi-Blind). */
   scramble: string | null;
@@ -46,7 +49,10 @@ export interface PhoneState {
   phase: PadPhase;
   inspectingForMs: number | null;
   runningForMs: number | null;
+  /** The first split, for computers from before split timing. */
   memoMs: number | null;
+  /** When each step so far ended, from the start. Older phones don't send it. */
+  splitsMs?: number[];
 }
 
 /** A finished solve, resent until the computer acknowledges it. */
@@ -55,7 +61,10 @@ export interface PhoneResult {
   id: string;
   timeMs: number;
   penalty: Penalty;
+  /** The first split, for computers from before split timing. */
   memoMs: number | null;
+  /** When each step but the last ended, from the start. Older phones only send `memoMs`. */
+  splitsMs?: number[];
   /** Wall-clock times, from the phone's clock. */
   startedAt: number;
   endedAt: number;

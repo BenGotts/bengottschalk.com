@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { initialPadState, padReduce, type PadAction, type PadConfig, type PadResult, type PadState } from "./pad";
 
-const plain: PadConfig = { inspection: false, holdMs: 550, memoSplit: false };
+const plain: PadConfig = { inspection: false, holdMs: 550, splits: 0 };
 
 /** Runs actions in order, collecting any results. */
 function run(actions: PadAction[], config: PadConfig = plain, from: PadState = initialPadState) {
@@ -38,7 +38,7 @@ describe("padReduce", () => {
   it("starts when the first hand lifts and stops when both pads are covered", () => {
     const { state, results } = run([...start, down("left", 9000), down("right", 9012)]);
     expect(state.phase).toBe("stopped");
-    expect(results).toEqual([{ timeMs: 8012, penalty: "none", memoMs: null, startedAt: 1000, endedAt: 9012 }]);
+    expect(results).toEqual([{ timeMs: 8012, penalty: "none", splitsMs: [], startedAt: 1000, endedAt: 9012 }]);
   });
 
   it("one pad alone doesn't stop the solve", () => {
@@ -93,18 +93,25 @@ describe("padReduce", () => {
     });
   });
 
-  describe("memo split", () => {
-    const config: PadConfig = { ...plain, memoSplit: true };
+  describe("splits", () => {
+    const config: PadConfig = { ...plain, splits: 1 };
 
-    it("the first cover marks memo, the second (after letting go) stops", () => {
+    it("the first cover marks a split (memo), the second (after letting go) stops", () => {
       const memo = run([...start, down("left", 31_000), down("right", 31_000)], config);
       expect(memo.state.phase).toBe("running");
-      expect(memo.state.memoMs).toBe(30_000);
+      expect(memo.state.splitsMs).toEqual([30_000]);
       // Still covered: nothing more happens until both hands come off.
       const held = run([...start, down("left", 31_000), down("right", 31_000), up("left", 31_200), down("left", 31_300)], config);
       expect(held.results).toHaveLength(0);
       const done = run([...start, down("left", 31_000), down("right", 31_000), up("left", 31_200), up("right", 31_200), down("left", 61_000), down("right", 61_000)], config);
-      expect(done.results[0]).toMatchObject({ timeMs: 60_000, memoMs: 30_000 });
+      expect(done.results[0]).toMatchObject({ timeMs: 60_000, splitsMs: [30_000] });
+    });
+
+    it("takes as many splits as the steps need, then stops", () => {
+      const cover = (t: number): PadAction[] => [down("left", t), down("right", t), up("left", t + 100), up("right", t + 100)];
+      const { state, results } = run([...start, ...cover(2_500), ...cover(6_000), down("left", 8_200), down("right", 8_200)], { ...plain, splits: 2 });
+      expect(state.phase).toBe("stopped");
+      expect(results[0]).toMatchObject({ timeMs: 7_200, splitsMs: [1_500, 5_000] });
     });
   });
 

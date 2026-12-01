@@ -3,7 +3,8 @@
 // picture colors…). Kept on this device.
 
 import type { Precision } from "@bengottschalk/timer-core/time";
-import { timerEvent, type EventFormat } from "@bengottschalk/timer-core/events";
+import { TIMER_EVENTS, timerEvent, type EventFormat } from "@bengottschalk/timer-core/events";
+import { canSplit, defaultSteps, MAX_STEPS } from "@bengottschalk/timer-core/splits";
 import { averageLabel, parseAverageLabel, uniqueSpecs, type AverageSpec } from "@bengottschalk/timer-core/stats";
 import { colorFamilyFor, type ColorScheme } from "./colorSchemes";
 
@@ -20,8 +21,13 @@ export interface Settings {
   hideRunningTime: boolean;
   /** Time with the timer, or type times in. */
   entry: "timer" | "typing";
-  /** Blindfolded: the first press while solving marks the end of memo. */
-  bldMemoSplit: boolean;
+  /**
+   * Split timing: each press while solving ends a step (see splits.ts in
+   * timer-core). Replaces the blindfolded memo split, which is Memo / Exec.
+   */
+  splits: boolean;
+  /** The steps to split into (set per event); null: the event's default steps. */
+  splitSteps: string[] | null;
   showScrambleImage: boolean;
   /** Scramble picture colors for each puzzle family (see colorSchemes.ts); empty means the standard colors. */
   colors: Record<string, ColorScheme>;
@@ -68,14 +74,15 @@ export const DEFAULT_SETTINGS: Settings = {
   holdMs: 300,
   hideRunningTime: false,
   entry: "timer",
-  bldMemoSplit: false,
+  splits: false,
+  splitSteps: null,
   showScrambleImage: true,
   colors: {},
   screenAverages: null,
 };
 
 /** Settings an event can set for itself; the rest apply to every event. */
-export const EVENT_SETTINGS = ["inspection", "holdMs", "hideRunningTime", "entry", "bldMemoSplit", "showScrambleImage", "screenAverages"] as const;
+export const EVENT_SETTINGS = ["inspection", "holdMs", "hideRunningTime", "entry", "splits", "splitSteps", "showScrambleImage", "screenAverages"] as const;
 export type EventSettingKey = (typeof EVENT_SETTINGS)[number];
 
 /** What one event sets differently from all events. `colors` is for the event's own puzzle family. */
@@ -120,11 +127,40 @@ export function migrateSettings(saved: unknown): StoredSettings {
       else next.screenAverages = averages;
       events[id] = next;
     }
-    return { version: 2, global, events };
+    return withMemoSplitAsSplits({ version: 2, global, events });
   }
   // Version 1: a flat Partial<Settings>.
   // oxlint-disable-next-line typescript/no-unsafe-type-assertion
-  return { version: 2, global: { ...DEFAULT_SETTINGS, ...(saved as Partial<Settings>) }, events: {} };
+  return withMemoSplitAsSplits({ version: 2, global: { ...DEFAULT_SETTINGS, ...(saved as Partial<Settings>) }, events: {} });
+}
+
+/**
+ * The blindfolded memo split (`bldMemoSplit`, saved before split timing) is
+ * split timing on for blindfolded events, whose default steps are Memo / Exec.
+ */
+function withMemoSplitAsSplits(stored: StoredSettings): StoredSettings {
+  type Old = { bldMemoSplit?: unknown };
+  const { bldMemoSplit: globalMemo, ...global } = stored.global as Settings & Old;
+  const events: Record<string, EventOverrides> = {};
+  for (const [id, overrides] of Object.entries(stored.events)) {
+    const { bldMemoSplit: eventMemo, ...rest } = overrides as EventOverrides & Old;
+    events[id] = typeof eventMemo === "boolean" && rest.splits === undefined && timerEvent(id).blindfolded ? { ...rest, splits: eventMemo } : rest;
+  }
+  if (globalMemo === true) {
+    for (const event of TIMER_EVENTS) {
+      if (!event.blindfolded || events[event.id]?.splits !== undefined) continue;
+      events[event.id] = { ...events[event.id], splits: true };
+    }
+  }
+  return { ...stored, global, events };
+}
+
+/** The steps a solve of this event is split into, or null when split timing is off for it (or it has no steps). */
+export function splitStepsFor(settings: Pick<Settings, "splits" | "splitSteps">, eventId: string): string[] | null {
+  if (!settings.splits || !canSplit(eventId)) return null;
+  const own = Array.isArray(settings.splitSteps) ? settings.splitSteps.filter((step) => typeof step === "string" && step.trim() !== "") : null;
+  const steps = (own ?? defaultSteps(eventId))?.slice(0, MAX_STEPS) ?? null;
+  return steps && steps.length >= 2 ? steps : null;
 }
 
 /** A saved list of averages, or null (the defaults); undefined when it's neither. */
