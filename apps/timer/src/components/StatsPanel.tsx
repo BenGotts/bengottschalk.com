@@ -8,6 +8,7 @@ import { multiBlindStats } from "@bengottschalk/timer-core/multi";
 import type { Solve } from "@bengottschalk/timer-core/solve";
 import type { Precision } from "@bengottschalk/timer-core/time";
 import { formatMean, formatMultiResult, formatValue, multiPointsText } from "@/lib/format";
+import InspectionStats from "./InspectionStats";
 
 interface Props {
   eventId: string;
@@ -62,6 +63,7 @@ function StatsPanel({ eventId, format, stats, solves, precision, onOpenAverage, 
           ))}
         </tbody>
       </table>
+      <InspectionStats solves={solves} precision={precision} onOpenSolve={onOpenSolve} />
     </div>
   );
 }

@@ -14,6 +14,7 @@ import { deleteSolve, setSotd, updateSolve } from "@/lib/db";
 import { formatDateTime, formatDay, formatSolveWithPoints, multiPointsText } from "@/lib/format";
 import Modal from "./Modal";
 import type { ColorScheme } from "@/lib/colorSchemes";
+import { InspectionUsed } from "./InspectionStats";
 import ScrambleImage from "./ScrambleImage";
 
 interface Props {
@@ -144,6 +145,7 @@ function SolveDetails({ solve, onClose, precision, sotdByEventDay, sotdEnabled, 
           </>
         )}
         {solve.memoMs !== null && <><dt className="text-muted">Memo</dt><dd className="timer-digits">{formatTime(solve.memoMs, precision)}</dd></>}
+        {typeof solve.inspectionMs === "number" && <><dt className="text-muted">Inspection</dt><dd><InspectionUsed ms={solve.inspectionMs} precision={precision} /></dd></>}
         {solve.multi && (
           <>
             <dt className="text-muted">Cubes</dt><dd className="timer-digits">{solve.multi.solved}/{solve.multi.attempted}</dd>
