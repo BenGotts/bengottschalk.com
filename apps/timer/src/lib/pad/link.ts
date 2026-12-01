@@ -13,7 +13,7 @@
 // so the pads can be tried (and tested) locally with one tab as the computer
 // and another as the phone.
 
-import type { ChannelStateChange, InboundMessage, Realtime } from "ably";
+import type { ChannelStateChange, ConnectionStateChange, InboundMessage, PubSubClient } from "@ably/pubsub-device";
 
 export type LinkStatus = "connecting" | "open" | "error";
 
@@ -108,7 +108,7 @@ function openSupabase<T>(topic: string, onMessage: (message: T) => void, onStatu
 
 // Ably: one connection per page, shared by every open link and closed a little
 // after the last one goes (so a component re-rendering doesn't reconnect).
-let ably: Promise<Realtime> | null = null;
+let ably: Promise<PubSubClient> | null = null;
 let ablyUsers = 0;
 let ablyCloseTimer: ReturnType<typeof setTimeout> | null = null;
 const ABLY_IDLE_MS = 30_000;
@@ -117,15 +117,35 @@ const ablyTopics = new Map<string, number>();
 /** Ably's error code for a token that doesn't allow a channel (signed in since the token was made). */
 const NOT_PERMITTED = 40160;
 
-function acquireAbly(): Promise<Realtime> {
+const DEVICE_KEY = "realtime.deviceId";
+
+/**
+ * This browser's own ID for Ably, kept so it counts as one user from visit to
+ * visit when signed out (signed in, the token carries the account's instead).
+ */
+function realtimeDeviceId(): string {
+  try {
+    const saved = localStorage.getItem(DEVICE_KEY);
+    if (saved && /^[A-Za-z0-9-]{8,64}$/.test(saved)) return saved;
+    const id = crypto.randomUUID();
+    localStorage.setItem(DEVICE_KEY, id);
+    return id;
+  } catch {
+    return crypto.randomUUID();
+  }
+}
+
+function acquireAbly(): Promise<PubSubClient> {
   ablyUsers += 1;
   if (ablyCloseTimer) clearTimeout(ablyCloseTimer);
   ablyCloseTimer = null;
-  ably ??= import("ably").then(
-    ({ Realtime: Client }) =>
-      new Client({
+  // The device package: Ably refuses the older `ably` package on accounts billed by monthly active users.
+  ably ??= import("@ably/pubsub-device").then(
+    ({ createClient }) =>
+      createClient({
         authUrl: "/api/realtime/token",
         authMethod: "GET",
+        authParams: { device: realtimeDeviceId() },
         // Messages only go to the others on a channel, as with Supabase's `self: false`.
         echoMessages: false,
         closeOnUnload: true,
@@ -164,6 +184,17 @@ function openAbly<T>(topic: string, onMessage: (message: T) => void, onStatus: (
   const connect = async () => {
     const client = await acquireAbly();
     if (closed) return;
+    // A refused or lost connection would otherwise leave the channel attaching, showing "Connecting…" for ever.
+    const onConnection = (change: ConnectionStateChange) => {
+      if (closed) return;
+      if (change.reason) console.warn(`Ably connection ${change.current}: ${change.reason.message} (${change.reason.code})`);
+      if (change.current === "disconnected" || change.current === "suspended" || change.current === "failed") {
+        open = false;
+        onStatus("error");
+      }
+    };
+    client.connection.on(onConnection);
+    if (client.connection.state === "failed") onStatus("error");
     const channel = client.channels.get(topic);
     const onState = (change: ChannelStateChange) => {
       if (closed) return;
@@ -176,6 +207,7 @@ function openAbly<T>(topic: string, onMessage: (message: T) => void, onStatus: (
       if (open) channel.publish(EVENT, message).catch(() => {});
     };
     close = () => {
+      client.connection.off(onConnection);
       channel.off(onState);
       channel.unsubscribe(EVENT, listener);
       if (!ablyTopics.has(topic)) channel.detach().catch(() => {});

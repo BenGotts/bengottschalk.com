@@ -6,7 +6,13 @@
 // Anyone may use the pairing channels (`timer-pad:<code>`): a phone that isn't
 // signed in pairs by typing the code, as it does on Supabase. A signed-in
 // person also gets their own account channel, and nobody else's.
+//
+// Ably bills browsers by monthly active user and refuses a browser connection
+// without a client ID, so every token carries one that stays the same: the
+// person's account when signed in (one user however many devices), otherwise
+// the device's own ID, which the browser sends as `?device=`.
 
+import { createHmac } from "node:crypto";
 import { accountChannel } from "./pad";
 
 export const PAD_CHANNELS = "timer-pad:*";
@@ -23,8 +29,21 @@ export function realtimeCapability(userId: string | null, secret: string | undef
   return capability;
 }
 
+const DEVICE_ID = /^[A-Za-z0-9-]{8,64}$/;
+
+/**
+ * The client ID a token carries: from the account when signed in (a keyed
+ * hash, so it doesn't give the user ID away), else from the device's own ID.
+ * Null when neither is usable.
+ */
+export function realtimeClientId(userId: string | null, secret: string | undefined, device: string | null): string | null {
+  if (userId && secret) return `user:${createHmac("sha256", secret).update(`realtime-client:${userId}`).digest("base64url").slice(0, 24)}`;
+  if (device && DEVICE_ID.test(device)) return `device:${device}`;
+  return null;
+}
+
 type GetSession = (headers: Headers) => Promise<{ user: { id: string } } | null>;
-type CreateTokenRequest = (params: { capability: string; ttl: number }) => Promise<unknown>;
+type CreateTokenRequest = (params: { capability: string; clientId: string; ttl: number }) => Promise<unknown>;
 
 /** GET /api/realtime/token: a signed Ably token request for this person's channels. */
 export async function handleRealtimeToken(
@@ -33,9 +52,12 @@ export async function handleRealtimeToken(
 ): Promise<Response> {
   // Signed out (or sign-in isn't set up) still pairs by code.
   const session = getSession ? await getSession(request.headers).catch(() => null) : null;
-  const capability = realtimeCapability(session?.user.id ?? null, secret);
+  const userId = session?.user.id ?? null;
+  const clientId = realtimeClientId(userId, secret, new URL(request.url).searchParams.get("device"));
+  if (!clientId) return Response.json({ error: "Missing or malformed device ID." }, { status: 400 });
+  const capability = realtimeCapability(userId, secret);
   try {
-    const tokenRequest = await createTokenRequest({ capability: JSON.stringify(capability), ttl: TOKEN_TTL_MS });
+    const tokenRequest = await createTokenRequest({ capability: JSON.stringify(capability), clientId, ttl: TOKEN_TTL_MS });
     return Response.json(tokenRequest, { headers: { "Cache-Control": "private, no-store" } });
   } catch {
     return Response.json({ error: "Couldn't create a realtime token." }, { status: 502 });
