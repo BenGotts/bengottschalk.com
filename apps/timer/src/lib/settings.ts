@@ -6,6 +6,7 @@ import type { Precision } from "@bengottschalk/timer-core/time";
 import { timerEvent, type EventFormat } from "@bengottschalk/timer-core/events";
 import { averageLabel, parseAverageLabel, uniqueSpecs, type AverageSpec } from "@bengottschalk/timer-core/stats";
 import { colorFamilyFor, type ColorScheme } from "./colorSchemes";
+import { DEFAULT_PACING, readPacing, type PacingSettings } from "./pacing";
 
 export interface Settings {
   /** How times are shown. They're always saved to the thousandth. */
@@ -31,6 +32,8 @@ export interface Settings {
    * format (see `DEFAULT_SCREEN_AVERAGES`).
    */
   screenAverages: string[] | null;
+  /** Metronome and target-time cues during the solve (see pacing.ts); off by default. */
+  pacing: PacingSettings;
 }
 
 /** The averages the timer screen shows by default, by event format. Single-result events (Multi-Blind) have none. */
@@ -72,10 +75,11 @@ export const DEFAULT_SETTINGS: Settings = {
   showScrambleImage: true,
   colors: {},
   screenAverages: null,
+  pacing: DEFAULT_PACING,
 };
 
 /** Settings an event can set for itself; the rest apply to every event. */
-export const EVENT_SETTINGS = ["inspection", "holdMs", "hideRunningTime", "entry", "bldMemoSplit", "showScrambleImage", "screenAverages"] as const;
+export const EVENT_SETTINGS = ["inspection", "holdMs", "hideRunningTime", "entry", "bldMemoSplit", "showScrambleImage", "screenAverages", "pacing"] as const;
 export type EventSettingKey = (typeof EVENT_SETTINGS)[number];
 
 /** What one event sets differently from all events. `colors` is for the event's own puzzle family. */
@@ -110,6 +114,7 @@ export function migrateSettings(saved: unknown): StoredSettings {
     // oxlint-disable-next-line typescript/no-unsafe-type-assertion
     const global = { ...DEFAULT_SETTINGS, ...(saved.global as Partial<Settings>) };
     global.screenAverages = readAverages(global.screenAverages) ?? null;
+    global.pacing = readPacing(global.pacing);
     // oxlint-disable-next-line typescript/no-unsafe-type-assertion
     const events = isRecord(saved.events) ? { ...(saved.events as Record<string, EventOverrides>) } : {};
     for (const [id, overrides] of Object.entries(events)) {
@@ -119,6 +124,9 @@ export function migrateSettings(saved: unknown): StoredSettings {
       if (averages === undefined) delete next.screenAverages;
       else next.screenAverages = averages;
       events[id] = next;
+    }
+    for (const [id, overrides] of Object.entries(events)) {
+      if (overrides.pacing !== undefined) events[id] = { ...overrides, pacing: readPacing(overrides.pacing) };
     }
     return { version: 2, global, events };
   }

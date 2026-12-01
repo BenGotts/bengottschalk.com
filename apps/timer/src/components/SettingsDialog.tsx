@@ -13,6 +13,7 @@ import {
 } from "@/lib/settings";
 import { AccountSettings } from "./Account";
 import Modal from "./Modal";
+import PacingSection from "./PacingSection";
 import ScrambleImage from "./ScrambleImage";
 import ThemeToggle from "./ThemeToggle";
 
@@ -134,6 +135,13 @@ function SettingsPanelInner({ stored, eventId, onChange, onImportCsTimer, authEn
           </select>
         </Row>
       </section>
+
+      <PacingSection
+        value={shown.pacing}
+        onChange={(v) => setPerEvent("pacing", v)}
+        marker={scope === "event" && <OwnMarker own={eventOverrides(stored, eventId, "pacing")} reset={() => onChange(setForEvent(stored, eventId, "pacing", undefined))} />}
+        hint={scope === "all" ? `A pace usually suits one event: set it under “${event.name} only”.` : null}
+      />
 
       <section className="space-y-3">
         <h3 className="text-sm font-medium text-muted">Display</h3>
