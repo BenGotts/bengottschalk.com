@@ -27,7 +27,8 @@ import { formatTime, type ParsedTime, type Precision } from "@bengottschalk/time
 import { uuidv7 } from "@bengottschalk/timer-core/id";
 import { confirmAction } from "@/lib/confirm";
 import { addSolve, db, getMeta, setMeta } from "@/lib/db";
-import { DEFAULT_STORED, migrateSettings, settingsForEvent, type StoredSettings } from "@/lib/settings";
+import { DEFAULT_STORED, migrateSettings, settingsForEvent, splitStepsFor, type StoredSettings } from "@/lib/settings";
+import { splitFields } from "@bengottschalk/timer-core/splits";
 import { generateMultiBlindScrambles, generateScramble } from "@/lib/scrambles";
 import {
   cutoffText, ensureSimSession, formatAttempt, loadRound, loadSetup, randomWaitMs, storeRound, storeSetup, timeLimitText, WAIT_PRESETS,
@@ -52,7 +53,10 @@ interface Pending {
   timeMs: number;
   /** From inspection (or typed); the person can add to it. */
   penalty: Penalty;
-  memoMs: number | null;
+  /** When each step but the last ended (split timing), empty without it. */
+  splitsMs: number[];
+  /** How much inspection was used, when timed with inspection. */
+  inspectionMs?: number | null;
   startedAt: number;
   endedAt: number | null;
   timing: TimingMethod;
@@ -101,6 +105,7 @@ export default function SimApp({ authEnabled }: { authEnabled: boolean }) {
   const activeEventId = eventId ?? "333";
   const event = timerEvent(activeEventId);
   const settings = useMemo(() => settingsForEvent(stored, activeEventId), [stored, activeEventId]);
+  const splitSteps = useMemo(() => splitStepsFor(settings, activeEventId), [settings, activeEventId]);
   const config = setup ? initialConfig(setup, activeEventId) : null;
 
   const setRound = useCallback((next: SavedRound | null) => {
@@ -180,7 +185,7 @@ export default function SimApp({ authEnabled }: { authEnabled: boolean }) {
   };
 
   /** Saves the attempt (as the time limit leaves it) and moves the round on. */
-  const record = async (attempt: AttemptInput, details: { scramble: string; memoMs: number | null; startedAt: number; endedAt: number | null; timing: TimingMethod; entry: Solve["entry"] }) => {
+  const record = async (attempt: AttemptInput, details: { scramble: string; memoMs: number | null; splits?: Solve["splits"]; inspectionMs: number | null; startedAt: number; endedAt: number | null; timing: TimingMethod; entry: Solve["entry"] }) => {
     if (!shownRound || !attemptNumber) return;
     const counted = withTimeLimit(shownRound.config, shownRound.attempts, attempt);
     const solve = await addSolve({
@@ -210,14 +215,14 @@ export default function SimApp({ authEnabled }: { authEnabled: boolean }) {
     setPending(null);
     void record(
       { eventId: activeEventId, timeMs: pendingAttempt.timeMs, penalty, fmc: null, multi },
-      { scramble, memoMs: pendingAttempt.memoMs, startedAt: pendingAttempt.startedAt, endedAt: pendingAttempt.endedAt, timing: pendingAttempt.timing, entry: pendingAttempt.timing === "typed" ? "typed" : "timer" },
+      { scramble, ...splitFields(activeEventId, splitSteps, pendingAttempt.splitsMs, pendingAttempt.timeMs), inspectionMs: pendingAttempt.inspectionMs ?? null, startedAt: pendingAttempt.startedAt, endedAt: pendingAttempt.endedAt, timing: pendingAttempt.timing, entry: pendingAttempt.timing === "typed" ? "typed" : "timer" },
     );
   };
 
   const saveFmc = (result: FmcResult) => {
     void record(
       { eventId: activeEventId, timeMs: result.timeMs, penalty: result.dnf ? "dnf" : "none", fmc: { solution: result.solution, moves: result.moves, ...(result.notes.trim() ? { notes: result.notes } : {}) }, multi: null },
-      { scramble: result.scramble, memoMs: null, startedAt: result.startedAt, endedAt: result.startedAt + result.timeMs, timing: "typed", entry: "typed" },
+      { scramble: result.scramble, memoMs: null, splits: null, inspectionMs: null, startedAt: result.startedAt, endedAt: result.startedAt + result.timeMs, timing: "typed", entry: "typed" },
     );
   };
 
@@ -230,14 +235,14 @@ export default function SimApp({ authEnabled }: { authEnabled: boolean }) {
     // Inspection as at a competition: always, for the events that have it.
     inspection: event.inspection,
     holdMs: settings.holdMs,
-    memoSplit: settings.bldMemoSplit && event.blindfolded,
+    splits: splitSteps ? splitSteps.length - 1 : 0,
     voice: settings.inspectionVoice,
     onFinish,
   });
   const phase = timer.phase;
   const solving = phase === "running" || phase === "inspecting" || phase === "holding" || phase === "ready";
 
-  const saveTyped = (time: ParsedTime) => setPending({ timeMs: time.ms, penalty: time.penalty, memoMs: null, startedAt: clock(), endedAt: null, timing: "typed" });
+  const saveTyped = (time: ParsedTime) => setPending({ timeMs: time.ms, penalty: time.penalty, splitsMs: [], startedAt: clock(), endedAt: null, timing: "typed" });
 
   const withdraw = async () => {
     if (!shownRound) return;
@@ -319,7 +324,7 @@ export default function SimApp({ authEnabled }: { authEnabled: boolean }) {
                     <TypingEntry precision={settings.precision} onSave={saveTyped} disabled={false} />
                   ) : (
                     <>
-                      <TimeDisplay phase={phase} startedAt={timer.startedAt} inspectionStartedAt={timer.inspectionStartedAt} memoMs={timer.memoMs} lastResult={null} precision={settings.precision} hideRunningTime={settings.hideRunningTime} />
+                      <TimeDisplay phase={phase} startedAt={timer.startedAt} inspectionStartedAt={timer.inspectionStartedAt} steps={splitSteps} splitsMs={timer.splitsMs} lastResult={null} precision={settings.precision} hideRunningTime={settings.hideRunningTime} />
                       <p className="focus-fade h-6 text-sm text-muted">{phase === "idle" && (event.inspection ? "Press space (or touch) to start inspection" : "Hold space (or touch), then let go")}</p>
                     </>
                   )}

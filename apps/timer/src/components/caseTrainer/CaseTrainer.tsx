@@ -102,7 +102,7 @@ function Trainer({ prefs, onPrefs, stored, view, onView }: TrainerProps) {
     canStart: current !== null,
     inspection: false,
     holdMs: settings.holdMs,
-    memoSplit: false,
+    splits: 0,
     voice: false,
     onFinish,
   });
@@ -148,7 +148,7 @@ function Trainer({ prefs, onPrefs, stored, view, onView }: TrainerProps) {
                 <div className="h-36 w-52 sm:h-44 sm:w-64">{current && <CasePicture set={set} scramble={current.scramble} scheme={scheme} />}</div>
               </section>
               <div className="flex flex-1 flex-col items-center justify-center gap-1 px-4 py-4">
-                <TimeDisplay phase={timer.phase} startedAt={timer.startedAt} inspectionStartedAt={null} memoMs={null} lastResult={lastText} precision={precision} hideRunningTime={settings.hideRunningTime} />
+                <TimeDisplay phase={timer.phase} startedAt={timer.startedAt} inspectionStartedAt={null} steps={null} splitsMs={[]} lastResult={lastText} precision={precision} hideRunningTime={settings.hideRunningTime} />
               </div>
               <LastAttempt last={last} precision={precision} onChange={setLast} mode={mode} cases={set.cases} />
             </>
