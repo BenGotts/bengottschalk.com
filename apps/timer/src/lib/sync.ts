@@ -7,7 +7,8 @@
 // cursor, from any device. Each record keeps whichever copy was edited last
 // (see @bengottschalk/timer-core/sync). Syncs run on sign-in, a moment after
 // each change, when the tab comes back into focus or the device comes back
-// online, and every few minutes. Signed out, nothing is sent anywhere.
+// online, every few minutes, and when another of the person's devices says
+// it has sent changes (see syncNudge.ts). Signed out, nothing is sent anywhere.
 
 import { recordsToApply } from "@bengottschalk/timer-core/sync";
 import type { SyncChanges } from "@bengottschalk/timer-core/sync";
@@ -16,6 +17,7 @@ import type { Solve } from "@bengottschalk/timer-core/solve";
 import { sotdKey, type SotdMark } from "@bengottschalk/timer-core/sotd";
 import type { TimerSyncResponse } from "@/server/sync";
 import { clearLocalData, db, getMeta, onLocalChange, remoteWrite, setMeta, withoutSyncFlag, type SyncFlag } from "./db";
+import { announceSynced, startNudges, stopNudges } from "./syncNudge";
 
 export type SyncStatus =
   /** Signed out (or sign-in isn't set up): local only. */
@@ -121,10 +123,12 @@ async function requestSync(cursor: number, changes: Changes): Promise<TimerSyncR
 /**
  * Sends local changes and fetches remote ones, repeating until both are
  * caught up. While only downloading, the next page is requested while this
- * one is being saved, so a new device fills up about twice as fast.
+ * one is being saved, so a new device fills up about twice as fast. Returns
+ * whether anything was sent.
  */
-async function syncRounds(): Promise<void> {
+async function syncRounds(): Promise<boolean> {
   let received = 0;
+  let sent = false;
   let prefetched: { cursor: number; response: Promise<TimerSyncResponse> } | null = null;
   try {
     for (;;) {
@@ -135,6 +139,7 @@ async function syncRounds(): Promise<void> {
         db.sotdMarks.where("pendingSync").equals(1).limit(BATCH).toArray(),
       ]);
       const sending = sessions.length + solves.length + sotd.length > 0;
+      sent ||= sending;
       // A prefetched page is only good if nothing needs sending and the cursor is the one it asked from.
       const data: TimerSyncResponse = !sending && prefetched?.cursor === cursor
         ? await prefetched.response
@@ -165,7 +170,7 @@ async function syncRounds(): Promise<void> {
 
       received += data.changes.sessions.length + data.changes.solves.length + data.changes.sotd.length;
       if (data.hasMore) setState({ progress: { done: received, total: received + (data.remaining ?? 0) } });
-      if (!data.hasMore && !morePending) return;
+      if (!data.hasMore && !morePending) return sent;
     }
   } finally {
     // A request still in flight (after an error) is left to finish on its own.
@@ -188,11 +193,14 @@ export async function syncNow(): Promise<void> {
   running = (async () => {
     setState({ status: "syncing", error: null });
     try {
+      let sent = false;
       do {
         runAgain = false;
-        await syncRounds();
+        if (await syncRounds()) sent = true;
       } while (runAgain);
       setState({ status: "synced", lastSyncedAt: Date.now() });
+      // Only after sending, so a device that just downloaded doesn't set the others off again.
+      if (sent) announceSynced();
     } catch (error) {
       if (error instanceof SignedOutError) setState({ status: "error", error: "You've been signed out. Sign in again to keep syncing." });
       else setState({ status: navigator.onLine ? "error" : "offline", error: error instanceof Error ? error.message : "Sync failed." });
@@ -220,6 +228,7 @@ function startTriggers() {
   window.addEventListener("offline", onOffline);
   document.addEventListener("visibilitychange", onVisible);
   intervalTimer ??= setInterval(() => void syncNow(), INTERVAL_MS);
+  startNudges(() => void syncNow());
 }
 
 function stopTriggers() {
@@ -232,6 +241,7 @@ function stopTriggers() {
   if (changeTimer) clearTimeout(changeTimer);
   intervalTimer = null;
   changeTimer = null;
+  stopNudges();
 }
 
 /** How many solves on this device the account doesn't have. */
