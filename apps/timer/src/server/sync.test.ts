@@ -47,12 +47,12 @@ async function signIn(email: string): Promise<Headers> {
 const solve = (id: string, updatedAt: number, overrides: Partial<Solve> = {}): Solve => ({
   id, eventId: "333", sessionId: "main-333", timeMs: 10_000, penalty: "none", scramble: "R U", comment: "",
   startedAt: updatedAt, endedAt: null, source: "home", competition: null, memoMs: null, fmc: null, multi: null,
-  entry: "timer", timing: "keyboard", createdAt: updatedAt, updatedAt, deletedAt: null, ...overrides,
+  entry: "timer", timing: "keyboard", sim: null, createdAt: updatedAt, updatedAt, deletedAt: null, ...overrides,
 });
 
-/** A solve as an older version of the timer sends it: no `timing`. */
+/** A solve as an older version of the timer sends it: no `timing` (or `sim`). */
 const olderSolve = (id: string, updatedAt: number, overrides: Partial<Solve> = {}): Solve => {
-  const { timing: _timing, ...rest } = solve(id, updatedAt, overrides);
+  const { timing: _timing, sim: _sim, ...rest } = solve(id, updatedAt, overrides);
   return rest;
 };
 
@@ -152,6 +152,17 @@ describe("POST /api/sync", () => {
     // A solve from an older device has none.
     const older = await sync(alice, { cursor: edited.data.cursor, changes: { ...empty, solves: [olderSolve("t2", 700)] } });
     expect(older.data.changes.solves[0].timing).toBeNull();
+  });
+
+  it("keeps a simulated round's attempt, even when an older version of the timer edits it", async () => {
+    const start = (await sync(alice, { cursor: 0, changes: empty })).data.cursor;
+    const sim = { roundId: "round-1", attempt: 2, round: { eventId: "333", roundTypeId: "f", format: "a" as const, cutoff: { attempts: 2, value: 9000 }, timeLimit: { ms: 600_000, cumulative: false } } };
+    const saved = await sync(alice, { cursor: start, changes: { ...empty, solves: [solve("s1", 500, { sim })] } });
+    expect(saved.data.changes.solves[0].sim).toEqual(sim);
+    const edited = await sync(alice, { cursor: saved.data.cursor, changes: { ...empty, solves: [olderSolve("s1", 600, { penalty: "+2" })] } });
+    expect(edited.data.changes.solves[0]).toMatchObject({ penalty: "+2", sim });
+    const bad = JSON.stringify({ cursor: start, changes: { ...empty, solves: [{ ...solve("s2", 700), sim: { ...sim, round: { ...sim.round, format: "x" } } }] } });
+    expect((await sync(alice, bad)).status).toBe(400);
   });
 
   it("accepts timing methods a newer timer adds, but not nonsense", async () => {

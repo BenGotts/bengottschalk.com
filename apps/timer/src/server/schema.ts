@@ -12,6 +12,7 @@
 import { sql } from "drizzle-orm";
 import { bigint, boolean, index, integer, jsonb, pgSequence, pgTable, primaryKey, text, timestamp } from "drizzle-orm/pg-core";
 import type { CompetitionAttempt, FmcRecord, MultiBlindResult, TimingMethod } from "@bengottschalk/timer-core/solve";
+import type { SimAttempt } from "@bengottschalk/timer-core/competitionSim";
 
 // ---------------------------------------------------------------------------
 // better-auth
@@ -113,6 +114,8 @@ export const solve = pgTable("solve", {
   entry: text("entry", { enum: ["timer", "typed", "stackmat", "import"] }).notNull(),
   /** How the time was taken (keyboard, touch, typed, …); null for solves saved before it was recorded. Not an enum, so new hardware needs no migration. */
   timing: text("timing").$type<TimingMethod>(),
+  /** A simulated competition round's attempt (round id, attempt number, the round's settings); null for every other solve. */
+  sim: jsonb("sim").$type<SimAttempt>(),
   createdAt: ms("created_at").notNull(),
   updatedAt: ms("updated_at").notNull(),
   deletedAt: ms("deleted_at"),
