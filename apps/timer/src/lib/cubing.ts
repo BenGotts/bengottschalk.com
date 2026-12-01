@@ -5,6 +5,7 @@ type ScrambleModule = typeof import("cubing/scramble");
 type TwistyModule = typeof import("cubing/twisty");
 type PuzzlesModule = typeof import("cubing/puzzles");
 type AlgModule = typeof import("cubing/alg");
+type SearchModule = typeof import("cubing/search");
 
 const cache = new Map<string, Promise<unknown>>();
 
@@ -23,3 +24,5 @@ export const loadScramble = () => load<ScrambleModule>("/vendor/cubing/scramble.
 export const loadTwisty = () => load<TwistyModule>("/vendor/cubing/twisty.js");
 export const loadPuzzles = () => load<PuzzlesModule>("/vendor/cubing/puzzles.js");
 export const loadAlg = () => load<AlgModule>("/vendor/cubing/alg.js");
+/** Solvers for a given position (they run in cubing.js's worker): the case trainer turns a case into a scramble with them. */
+export const loadSearch = () => load<SearchModule>("/vendor/cubing/search.js");

@@ -1,5 +1,5 @@
-// Bundles cubing.js (scrambles, the scramble picture and the FMC solution
-// check) into public/vendor/cubing as plain ES modules, which the app loads
+// Bundles cubing.js (scrambles, the scramble picture, the FMC solution
+// check and the case trainer's solvers) into public/vendor/cubing as plain ES modules, which the app loads
 // at runtime rather than through Next's bundler.
 //
 // Why: cubing.js starts its scramble search in a web worker whose URL it works
@@ -20,6 +20,7 @@ await build({
     twisty: "cubing/twisty",
     puzzles: "cubing/puzzles",
     alg: "cubing/alg",
+    search: "cubing/search",
   },
   bundle: true,
   splitting: true,
