@@ -3,7 +3,7 @@
 import { Fragment, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import Link from "next/link";
 import { useLiveQuery } from "dexie-react-hooks";
-import { FaArrowLeft, FaArrowRight, FaChartLine, FaChartSimple, FaCodeBranch, FaFlagCheckered, FaGear, FaListUl, FaMobileScreen, FaPen, FaXmark, FaPlus, FaRegCopy, FaStar, FaStopwatch, FaTrophy } from "react-icons/fa6";
+import { FaArrowLeft, FaArrowRight, FaChartLine, FaChartSimple, FaCodeBranch, FaFlagCheckered, FaGear, FaListUl, FaMedal, FaMobileScreen, FaPen, FaXmark, FaPlus, FaRegCopy, FaStar, FaStopwatch, FaTrophy } from "react-icons/fa6";
 import { timerEvent } from "@bengottschalk/timer-core/events";
 import { acceptsSolves, isMainSession, mainSessionId, reachesGoal, sessionSolves, updateSessionSolves, type SessionView, type TimerSession } from "@bengottschalk/timer-core/sessions";
 import { solveValue, type Solve, type TimingMethod } from "@bengottschalk/timer-core/solve";
@@ -458,6 +458,8 @@ export default function TimerApp({ authEnabled }: { authEnabled: boolean }) {
             </button>
           )}
           <Link href="/practice" className="btn btn-ghost btn-sm btn-square" aria-label="Practice analytics" title="Practice analytics"><FaChartLine className="size-4" aria-hidden /></Link>
+          {/* Competition simulation: a round of this event as at a competition (its own screen). */}
+          <Link href={`/sim?event=${activeEventId}`} className="btn btn-ghost btn-sm btn-square" aria-label="Competition simulation" title="Competition simulation"><FaMedal className="size-4" aria-hidden /></Link>
           {authEnabled && <AccountButton />}
           {/* Wide screens only: phones have a Settings tab. */}
           <button type="button" className="btn btn-ghost btn-sm btn-square hidden lg:inline-flex" onClick={() => setDialog("settings")} aria-label="Settings"><FaGear className="size-4" aria-hidden /></button>
