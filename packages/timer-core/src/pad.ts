@@ -10,8 +10,9 @@
 //
 // With inspection on, a touch and release in idle starts the 15 seconds (as a
 // judge would start the stopwatch); then both hands down and lift as usual.
-// With the memo split on (blindfolded events), the first time both pads are
-// covered marks the end of memo and the second stops the solve.
+// With split timing on (see splits.ts), each time both pads are covered ends
+// a step, and the time after the last step's ends the solve; after each
+// split both hands must come off the pads before covering them again counts.
 //
 // Times are the touch events' own timestamps, in whatever clock the caller
 // uses (performance.now on the phone), so nothing here reads a clock.
@@ -24,7 +25,8 @@ export type PadSide = "left" | "right";
 export interface PadConfig {
   inspection: boolean;
   holdMs: number;
-  memoSplit: boolean;
+  /** How many splits a solve has before the stop (its steps less one); 0 for none. */
+  splits: number;
 }
 
 export interface PadState {
@@ -36,15 +38,17 @@ export interface PadState {
   inspectionStartedAt: number | null;
   holdStartedAt: number | null;
   startedAt: number | null;
-  memoMs: number | null;
-  /** After the memo split: both pads must be let go before covering them again stops the solve. */
+  /** When each step so far ended, from the start. */
+  splitsMs: number[];
+  /** After a split: both pads must be let go before covering them again counts. */
   awaitingClear: boolean;
 }
 
 export interface PadResult {
   timeMs: number;
   penalty: Penalty;
-  memoMs: number | null;
+  /** When each step but the last ended, from the start. */
+  splitsMs: number[];
   /** In the caller's clock, like the touch times. */
   startedAt: number;
   endedAt: number;
@@ -77,7 +81,7 @@ export const initialPadState: PadState = {
   inspectionStartedAt: null,
   holdStartedAt: null,
   startedAt: null,
-  memoMs: null,
+  splitsMs: [],
   awaitingClear: false,
 };
 
@@ -129,7 +133,7 @@ export function padReduce(state: PadState, action: PadAction, config: PadConfig)
       if (!isDown) {
         // The first hand off starts the solve.
         return {
-          state: { ...next, phase: "running", holdStartedAt: null, startedAt: action.time, memoMs: null, fresh: NONE, awaitingClear: false },
+          state: { ...next, phase: "running", holdStartedAt: null, startedAt: action.time, splitsMs: [], fresh: NONE, awaitingClear: false },
         };
       }
       return { state: next };
@@ -143,13 +147,13 @@ export function padReduce(state: PadState, action: PadAction, config: PadConfig)
       const fresh = { ...state.fresh, [action.side]: true };
       if (state.awaitingClear || !both(fresh)) return { state: { ...next, fresh } };
       const elapsed = action.time - state.startedAt;
-      if (config.memoSplit && state.memoMs === null) {
-        return { state: { ...next, fresh: NONE, memoMs: Math.round(elapsed), awaitingClear: true } };
+      if (state.splitsMs.length < config.splits) {
+        return { state: { ...next, fresh: NONE, splitsMs: [...state.splitsMs, Math.round(elapsed)], awaitingClear: true } };
       }
       const penalty = state.inspectionStartedAt === null ? "none" : inspectionPenalty(state.startedAt - state.inspectionStartedAt);
       return {
         state: { ...next, phase: "stopped", fresh: NONE },
-        result: { timeMs: Math.round(elapsed), penalty, memoMs: state.memoMs, startedAt: state.startedAt, endedAt: action.time },
+        result: { timeMs: Math.round(elapsed), penalty, splitsMs: state.splitsMs, startedAt: state.startedAt, endedAt: action.time },
       };
     }
 

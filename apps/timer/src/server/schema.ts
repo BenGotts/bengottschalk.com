@@ -13,6 +13,7 @@ import { sql } from "drizzle-orm";
 import { bigint, boolean, index, integer, jsonb, pgSequence, pgTable, primaryKey, text, timestamp } from "drizzle-orm/pg-core";
 import type { CompetitionAttempt, FmcRecord, MultiBlindResult, TimingMethod } from "@bengottschalk/timer-core/solve";
 import type { SimAttempt } from "@bengottschalk/timer-core/competitionSim";
+import type { SolveSplits } from "@bengottschalk/timer-core/splits";
 
 // ---------------------------------------------------------------------------
 // better-auth
@@ -109,6 +110,8 @@ export const solve = pgTable("solve", {
   source: text("source", { enum: ["home", "competition"] }).notNull(),
   competition: jsonb("competition").$type<CompetitionAttempt>(),
   memoMs: integer("memo_ms"),
+  /** Split timing: the steps and when each ended; null for solves that weren't split (and ones saved before splits). */
+  splits: jsonb("splits").$type<SolveSplits>(),
   fmc: jsonb("fmc").$type<FmcRecord>(),
   multi: jsonb("multi").$type<MultiBlindResult>(),
   entry: text("entry", { enum: ["timer", "typed", "stackmat", "import"] }).notNull(),

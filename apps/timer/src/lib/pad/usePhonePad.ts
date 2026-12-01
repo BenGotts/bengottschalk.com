@@ -51,10 +51,15 @@ export interface PhoneView {
   phase: PadPhase;
   startedAt: number;
   inspectionStartedAt: number | null;
-  memoMs: number | null;
+  /** When each step so far ended, from the start. */
+  splitsMs: number[];
 }
 
-const IDLE_VIEW: PhoneView = { phase: "idle", startedAt: 0, inspectionStartedAt: null, memoMs: null };
+const NO_SPLITS: number[] = [];
+const IDLE_VIEW: PhoneView = { phase: "idle", startedAt: 0, inspectionStartedAt: null, splitsMs: NO_SPLITS };
+
+/** A phone's splits: its list, or (from a phone page from before split timing) its memo split. */
+const splitsOf = (msg: { memoMs: number | null; splitsMs?: number[] }): number[] => msg.splitsMs ?? (msg.memoMs === null ? NO_SPLITS : [msg.memoMs]);
 
 /** Within this, a repeated "started n ms ago" is the same start (the message just took longer). */
 const SAME_START_MS = 200;
@@ -137,7 +142,8 @@ export function usePhonePad({ state, onFinish }: { state: Omit<ComputerState, "t
         // Keep the first estimate of a start, so heartbeats don't make the running clock jump about.
         startedAt: near(previous.startedAt, startedAt) && previous.phase === "running" ? previous.startedAt : startedAt,
         inspectionStartedAt: near(previous.inspectionStartedAt, inspectionStartedAt) ? previous.inspectionStartedAt : inspectionStartedAt,
-        memoMs: msg.memoMs,
+        // Kept as is while unchanged, so a heartbeat doesn't re-render the time.
+        splitsMs: JSON.stringify(splitsOf(msg)) === JSON.stringify(previous.splitsMs) ? previous.splitsMs : splitsOf(msg),
       });
       return;
     }
@@ -148,7 +154,7 @@ export function usePhonePad({ state, onFinish }: { state: Omit<ComputerState, "t
       onFinishRef.current({
         timeMs: msg.timeMs,
         penalty: msg.penalty,
-        memoMs: msg.memoMs,
+        splitsMs: splitsOf(msg),
         startedAt: msg.startedAt,
         endedAt: msg.endedAt,
         timing: "phone-pads",

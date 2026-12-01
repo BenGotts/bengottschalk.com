@@ -47,12 +47,12 @@ async function signIn(email: string): Promise<Headers> {
 const solve = (id: string, updatedAt: number, overrides: Partial<Solve> = {}): Solve => ({
   id, eventId: "333", sessionId: "main-333", timeMs: 10_000, penalty: "none", scramble: "R U", comment: "",
   startedAt: updatedAt, endedAt: null, source: "home", competition: null, memoMs: null, fmc: null, multi: null,
-  entry: "timer", timing: "keyboard", sim: null, createdAt: updatedAt, updatedAt, deletedAt: null, ...overrides,
+  entry: "timer", timing: "keyboard", sim: null, splits: null, createdAt: updatedAt, updatedAt, deletedAt: null, ...overrides,
 });
 
-/** A solve as an older version of the timer sends it: no `timing` (or `sim`). */
+/** A solve as an older version of the timer sends it: no `timing`, `sim` or `splits`. */
 const olderSolve = (id: string, updatedAt: number, overrides: Partial<Solve> = {}): Solve => {
-  const { timing: _timing, sim: _sim, ...rest } = solve(id, updatedAt, overrides);
+  const { timing: _timing, sim: _sim, splits: _splits, ...rest } = solve(id, updatedAt, overrides);
   return rest;
 };
 
@@ -162,6 +162,18 @@ describe("POST /api/sync", () => {
     const edited = await sync(alice, { cursor: saved.data.cursor, changes: { ...empty, solves: [olderSolve("s1", 600, { penalty: "+2" })] } });
     expect(edited.data.changes.solves[0]).toMatchObject({ penalty: "+2", sim });
     const bad = JSON.stringify({ cursor: start, changes: { ...empty, solves: [{ ...solve("s2", 700), sim: { ...sim, round: { ...sim.round, format: "x" } } }] } });
+    expect((await sync(alice, bad)).status).toBe(400);
+  });
+
+  it("keeps a solve's splits, even when an older version of the timer edits it", async () => {
+    const start = (await sync(alice, { cursor: 0, changes: empty })).data.cursor;
+    const splits = { steps: ["Cross", "F2L", "LL"], atMs: [900, 5200] };
+    const split = await sync(alice, { cursor: start, changes: { ...empty, solves: [solve("p1", 500, { splits })] } });
+    expect(split.data.changes.solves[0].splits).toEqual(splits);
+    const edited = await sync(alice, { cursor: split.data.cursor, changes: { ...empty, solves: [olderSolve("p1", 600, { penalty: "+2" })] } });
+    expect(edited.data.changes.solves[0]).toMatchObject({ penalty: "+2", splits });
+    // Splits that don't fit their steps are turned away.
+    const bad = JSON.stringify({ cursor: start, changes: { ...empty, solves: [solve("p2", 700, { splits: { steps: ["Cross", "F2L", "LL"], atMs: [900] } })] } });
     expect((await sync(alice, bad)).status).toBe(400);
   });
 

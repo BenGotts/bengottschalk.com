@@ -1,7 +1,8 @@
 "use client";
 
 import { memo, useEffect, useState } from "react";
-import { formatRunning, formatTime, type Precision } from "@bengottschalk/timer-core/time";
+import { splitNote } from "@bengottschalk/timer-core/splits";
+import { formatRunning, type Precision } from "@bengottschalk/timer-core/time";
 import type { TimerPhase } from "@/lib/useTimer";
 import { inspectionPenalty } from "@/lib/useTimer";
 
@@ -9,7 +10,9 @@ interface Props {
   phase: TimerPhase;
   startedAt: number;
   inspectionStartedAt: number | null;
-  memoMs: number | null;
+  /** Split timing: the steps, and when each finished one ended (shown under the running time). */
+  steps: string[] | null;
+  splitsMs: number[];
   /** The last solve's result text, shown when idle. */
   lastResult: string | null;
   precision: Precision;
@@ -32,7 +35,7 @@ function useFrameClock(active: boolean) {
   return now;
 }
 
-function TimeDisplay({ phase, startedAt, inspectionStartedAt, memoMs, lastResult, precision, hideRunningTime }: Props) {
+function TimeDisplay({ phase, startedAt, inspectionStartedAt, steps, splitsMs, lastResult, precision, hideRunningTime }: Props) {
   const inspecting = inspectionStartedAt !== null && (phase === "inspecting" || phase === "holding" || phase === "ready");
   const now = useFrameClock(phase === "running" || inspecting);
 
@@ -40,7 +43,7 @@ function TimeDisplay({ phase, startedAt, inspectionStartedAt, memoMs, lastResult
   let note: string | null = null;
   if (phase === "running") {
     text = hideRunningTime ? "solve" : formatRunning(now - startedAt, precision);
-    if (memoMs !== null) note = `memo ${formatTime(memoMs, precision)}`;
+    note = splitNote(steps, splitsMs, precision);
   } else if (inspecting) {
     const elapsed = Math.max(0, now - inspectionStartedAt);
     const penalty = inspectionPenalty(elapsed);

@@ -7,6 +7,7 @@ import { FaArrowLeft, FaArrowRight, FaChartLine, FaChartSimple, FaCodeBranch, Fa
 import { timerEvent } from "@bengottschalk/timer-core/events";
 import { acceptsSolves, isMainSession, mainSessionId, reachesGoal, sessionSolves, updateSessionSolves, type SessionView, type TimerSession } from "@bengottschalk/timer-core/sessions";
 import { solveValue, type Solve, type TimingMethod } from "@bengottschalk/timer-core/solve";
+import { splitFields } from "@bengottschalk/timer-core/splits";
 import { DEFAULT_AVERAGES, isNewBest, rollingAverages, uniqueSpecs, updateRolling, updateStats, type AverageSpec, type RollingState, type StatsState } from "@bengottschalk/timer-core/stats";
 import { localDate, sotdByEventDay, sotdKey, sotdReplaceQuestion, type SotdDetails, type SotdMark } from "@bengottschalk/timer-core/sotd";
 import type { ParsedTime } from "@bengottschalk/timer-core/time";
@@ -15,7 +16,7 @@ import { confirmSolveDeletion } from "@/lib/confirm";
 import { useCarriedMemo, updateFiltered, updateMapped, type Mapped } from "@/lib/carry";
 import { useEventSolves } from "@/lib/useEventSolves";
 import { addSolve, db, deleteSolve, ensureMainSession, getMeta, setMeta, setSotd, updateSolve } from "@/lib/db";
-import { colorsForEvent, DEFAULT_STORED, migrateSettings, screenAverageSpecs, settingsForEvent, type StoredSettings } from "@/lib/settings";
+import { colorsForEvent, DEFAULT_STORED, migrateSettings, screenAverageSpecs, settingsForEvent, splitStepsFor, type StoredSettings } from "@/lib/settings";
 import { generateMultiBlindScrambles } from "@/lib/scrambles";
 import { formatSolve } from "@/lib/format";
 import { megaminxLines } from "@/lib/scrambleLines";
@@ -48,6 +49,7 @@ import SettingsDialog, { SettingsPanel } from "./SettingsDialog";
 import { AccountButton, useSignedInWcaId, AccountSession, UnsyncedSolvesDialog } from "./Account";
 import SolveDialog from "./SolveDialog";
 import SolveList from "./SolveList";
+import SplitStats from "./SplitStats";
 import SotdList from "./SotdList";
 import StatsPanel from "./StatsPanel";
 import TimeDisplay from "./TimeDisplay";
@@ -112,6 +114,8 @@ export default function TimerApp({ authEnabled }: { authEnabled: boolean }) {
   const event = timerEvent(activeEventId);
   // The settings in effect for this event (its own values over the ones for all events).
   const settings = useMemo(() => settingsForEvent(storedSettings, activeEventId), [storedSettings, activeEventId]);
+  // Split timing: the steps this event's solves are split into, or null when it's off.
+  const splitSteps = useMemo(() => splitStepsFor(settings, activeEventId), [settings, activeEventId]);
   /** Scramble picture colors for any event (a solve's details can be from another event). */
   const colorsFor = useCallback((id: string) => colorsForEvent(storedSettings, id), [storedSettings]);
 
@@ -220,8 +224,9 @@ export default function TimerApp({ authEnabled }: { authEnabled: boolean }) {
       setPendingMulti(finished);
       return;
     }
-    void save({ eventId: activeEventId, sessionId: current.id, ...finished, scramble: solved, fmc: null, multi: null, entry: "timer" });
-  }, [activeEventId, current, event.kind, save, scrambleText]);
+    const { splitsMs, ...timed } = finished;
+    void save({ eventId: activeEventId, sessionId: current.id, ...timed, ...splitFields(activeEventId, splitSteps, splitsMs, timed.timeMs), scramble: solved, fmc: null, multi: null, entry: "timer" });
+  }, [activeEventId, current, event.kind, save, scrambleText, splitSteps]);
 
   const timerReady = usesTimer && writable && scrambleText !== null && pendingMulti === null;
   // Right after a save the next scramble can take a moment. The space bar and touch keep listening meanwhile (a
@@ -235,7 +240,9 @@ export default function TimerApp({ authEnabled }: { authEnabled: boolean }) {
       eventName: event.name,
       inspection: settings.inspection && event.inspection,
       holdMs: settings.holdMs,
-      memoSplit: settings.bldMemoSplit && event.blindfolded,
+      // Phone pages from before split timing only know a memo split.
+      memoSplit: event.blindfolded && splitSteps?.length === 2,
+      ...(splitSteps ? { steps: splitSteps } : {}),
       precision: settings.precision,
       scramble: scrambleText,
       puzzleId: event.kind === "multi-blind" ? null : event.puzzleId ?? null,
@@ -254,7 +261,7 @@ export default function TimerApp({ authEnabled }: { authEnabled: boolean }) {
     canStart: scrambleText !== null,
     inspection: settings.inspection && event.inspection,
     holdMs: settings.holdMs,
-    memoSplit: settings.bldMemoSplit && event.blindfolded,
+    splits: splitSteps ? splitSteps.length - 1 : 0,
     voice: settings.inspectionVoice,
     onStart,
     onFinish,
@@ -270,7 +277,7 @@ export default function TimerApp({ authEnabled }: { authEnabled: boolean }) {
     const now = Date.now();
     // Multi-Blind still needs how many cubes were solved.
     if (event.kind === "multi-blind") {
-      setPendingMulti({ timeMs: time.ms, penalty: time.penalty, memoMs: null, startedAt: now, endedAt: null, timing: "typed" });
+      setPendingMulti({ timeMs: time.ms, penalty: time.penalty, splitsMs: [], startedAt: now, endedAt: null, timing: "typed" });
       return;
     }
     void save({ eventId: activeEventId, sessionId: current.id, timeMs: time.ms, penalty: time.penalty, scramble: scrambleText, startedAt: now, endedAt: null, memoMs: null, fmc: null, multi: null, entry: "typed", timing: "typed" });
@@ -288,7 +295,8 @@ export default function TimerApp({ authEnabled }: { authEnabled: boolean }) {
   const saveMulti = (solved: number) => {
     if (!pendingMulti || !current || !mbldScrambles) return;
     const overLimit = pendingMulti.timeMs > Math.min(mbldScrambles.length, 6) * 600_000;
-    void save({ eventId: activeEventId, sessionId: current.id, ...pendingMulti, penalty: overLimit ? "dnf" : pendingMulti.penalty, scramble: mbldScrambles.join("\n"), fmc: null, multi: { solved, attempted: mbldScrambles.length }, entry: pendingMulti.timing === "typed" ? "typed" : "timer" });
+    const { splitsMs, ...timed } = pendingMulti;
+    void save({ eventId: activeEventId, sessionId: current.id, ...timed, ...splitFields(activeEventId, splitSteps, splitsMs, timed.timeMs), penalty: overLimit ? "dnf" : pendingMulti.penalty, scramble: mbldScrambles.join("\n"), fmc: null, multi: { solved, attempted: mbldScrambles.length }, entry: pendingMulti.timing === "typed" ? "typed" : "timer" });
     setPendingMulti(null);
   };
 
@@ -565,7 +573,8 @@ export default function TimerApp({ authEnabled }: { authEnabled: boolean }) {
                   phase={phase}
                   startedAt={shown.startedAt}
                   inspectionStartedAt={shown.inspectionStartedAt}
-                  memoMs={shown.memoMs}
+                  steps={splitSteps}
+                  splitsMs={shown.splitsMs}
                   lastResult={lastResult}
                   precision={settings.precision}
                   hideRunningTime={settings.hideRunningTime}
@@ -598,6 +607,7 @@ export default function TimerApp({ authEnabled }: { authEnabled: boolean }) {
           </div>
           <div className={`lg:block ${shownView === "stats" ? "" : "hidden"}`}>
             <StatsPanel eventId={activeEventId} format={event.format} stats={stats} solves={viewSolves} precision={settings.precision} onOpenAverage={openAverage} onOpenSolve={openSolveAt} />
+            <div className="mt-3 empty:hidden"><SplitStats steps={splitSteps} session={viewSolves} all={allSolves} precision={settings.precision} /></div>
           </div>
           {/* Only worth tabs when there's Solve of the Day to switch to. */}
           <div role="tablist" className={`tabs tabs-box tabs-sm hidden ${sotdEnabled ? "lg:flex" : ""}`}>
