@@ -121,7 +121,7 @@ describe("presets", () => {
   it("has a cutoff where competitions usually set one", () => {
     expect(roundPresets("sq1")[0].config.cutoff).toEqual({ attempts: 2, value: 60_000 });
     expect(roundPresets("333")[0].config.cutoff).toBeNull();
-    expect(roundPresets("333bf")[0].config.timeLimit).toEqual({ ms: 300_000, cumulative: true });
+    expect(roundPresets("333bf")[0].config.timeLimit).toEqual({ ms: 600_000, cumulative: true });
     expect(roundPresets("666")[0].config.cutoff?.attempts).toBe(1);
   });
 });

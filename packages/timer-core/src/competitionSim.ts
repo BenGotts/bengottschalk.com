@@ -282,7 +282,7 @@ const TYPICAL: Record<string, [cutoff: number | null, limit: number, cumulative:
   "555": [2 * MINUTE + 30_000, 5 * MINUTE, false],
   "666": [4 * MINUTE + 30_000, 8 * MINUTE, false],
   "777": [6 * MINUTE + 30_000, 11 * MINUTE, false],
-  "333bf": [null, 5 * MINUTE, true],
+  "333bf": [null, 10 * MINUTE, true],
   "333oh": [MINUTE, 3 * MINUTE, false],
   clock: [30_000, 2 * MINUTE, false],
   minx: [2 * MINUTE, 4 * MINUTE, false],
