@@ -23,6 +23,8 @@ import { megaminxLines } from "@/lib/scrambleLines";
 import { useScramble } from "@/lib/useScramble";
 import { useTimer, type FinishedSolve } from "@/lib/useTimer";
 import { usePhonePad } from "@/lib/pad/usePhonePad";
+import { pacingShowsBar } from "@/lib/pacing";
+import { usePacing } from "@/lib/usePacing";
 import { usePadInvite, useTouchDevice } from "@/lib/pad/account";
 import { useCompetitionResults } from "@/lib/wca/useCompetitionResults";
 import { CompetitionResultsContext } from "@/lib/wca/competitionResultsContext";
@@ -52,6 +54,7 @@ import SolveList from "./SolveList";
 import SplitStats from "./SplitStats";
 import SotdList from "./SotdList";
 import StatsPanel from "./StatsPanel";
+import PacingBar from "./PacingBar";
 import TimeDisplay from "./TimeDisplay";
 import TypingEntry from "./TypingEntry";
 
@@ -269,6 +272,8 @@ export default function TimerApp({ authEnabled }: { authEnabled: boolean }) {
   // While the phone is mid-solve, the screen shows its phase and time instead of the space bar's.
   const shown = pad.busy ? pad.view : timer;
   const phase = shown.phase;
+  // The event's metronome and target cues, from the start of the solve to its stop.
+  usePacing(phase, shown.startedAt, settings.pacing);
   const solving = phase === "running" || phase === "inspecting" || phase === "holding" || phase === "ready";
   const cancelSolve = pad.busy ? pad.cancel : timer.cancel;
 
@@ -579,6 +584,7 @@ export default function TimerApp({ authEnabled }: { authEnabled: boolean }) {
                   precision={settings.precision}
                   hideRunningTime={settings.hideRunningTime}
                 />
+                {pacingShowsBar(settings.pacing) && <PacingBar phase={phase} startedAt={shown.startedAt} targetMs={settings.pacing.targetMs} cues={settings.pacing.targetCues} />}
                 <p className="focus-fade h-6 text-sm">
                   {phase === "idle" && lastSolve?.competition ? <span className="text-ink-gold"><FaTrophy className="inline align-[-2px]" aria-hidden /> {lastSolve.competition.competitionName}</span>
                     : newBest ? <span className="font-medium text-accent">New best single</span>
