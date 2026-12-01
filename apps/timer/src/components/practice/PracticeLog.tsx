@@ -123,7 +123,7 @@ export default function PracticeLog({ days, from, to, streaks, onPickEvent }: Pr
           <ul className="space-y-1">
             {totals.map(({ eventId, entry }) => (
               <li key={eventId}>
-                <button type="button" className="grid w-full grid-cols-[1.25rem_minmax(0,7rem)_1fr_auto] items-center gap-2 rounded-sm px-1 py-0.5 text-left text-sm hover:bg-base-200" onClick={() => onPickEvent(eventId)}>
+                <button type="button" className="grid w-full grid-cols-[1.25rem_minmax(0,6rem)_1fr_8.5rem] items-center gap-2 rounded-sm px-1 py-0.5 text-left text-sm hover:bg-base-200" onClick={() => onPickEvent(eventId)}>
                   <span className={eventIconClass(eventId)} aria-hidden />
                   <span className="truncate">{timerEvent(eventId).shortName}</span>
                   <span className="h-3 rounded-sm bg-base-300">
@@ -144,6 +144,7 @@ export default function PracticeLog({ days, from, to, streaks, onPickEvent }: Pr
         <section aria-labelledby="weeks-heading">
           <h3 id="weeks-heading" className="mb-2 text-sm font-medium">Hours a week</h3>
           <ColumnChart columns={weekColumns} label="Hours at the cube each week" />
+          <p className="mt-1 text-xs text-muted">The busiest week: {formatDuration(Math.max(0, ...weeks.map((w) => w.total.practiceMs)))}. Hover a week for its events.</p>
           <details className="mt-2 rounded-box border border-base-300">
             <summary className="cursor-pointer px-3 py-1.5 text-xs text-muted">As a table</summary>
             <div className="overflow-x-auto border-t border-base-300">
