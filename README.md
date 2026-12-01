@@ -141,12 +141,12 @@ breaks that worker, so `scripts/bundle-cubing.mjs` bundles cubing.js with esbuil
 ### Sign-in and sync
 
 Sign-in is [better-auth](https://www.better-auth.com) with the WCA's OAuth (through better-auth's Generic OAuth plugin),
-and solves sync through Postgres (Supabase) with [Drizzle](https://orm.drizzle.team). Without the variables below the
+and solves sync through Postgres ([Neon](https://neon.com)) with [Drizzle](https://orm.drizzle.team). Without the variables below the
 timer runs local-only: no sign-in button and no network calls.
 
 | Variable | Used for |
 | --- | --- |
-| `DATABASE_URL` | Postgres. On Supabase, use the **transaction pooler** connection string (port 6543); the driver runs with `prepare: false` for it. |
+| `DATABASE_URL` | Postgres. On Neon, use the **pooled** connection string (host ending in `-pooler`); the driver runs with `prepare: false` for it. |
 | `BETTER_AUTH_SECRET` | Signs sessions: `openssl rand -base64 32`. Production and previews must share it. |
 | `BETTER_AUTH_URL` | This deployment's URL, e.g. `http://localhost:3004` (on Vercel, `https://timer.bengottschalk.com`). |
 | `WCA_CLIENT_ID`, `WCA_CLIENT_SECRET` | The WCA OAuth application. |
@@ -156,14 +156,15 @@ Setting up:
 1. **WCA OAuth application** at [worldcubeassociation.org/oauth/applications](https://www.worldcubeassociation.org/oauth/applications),
    with scopes `public email` and redirect URIs `https://timer.bengottschalk.com/api/auth/callback/wca` and
    `http://localhost:3004/api/auth/callback/wca`.
-2. **Database:** create the Supabase project, then apply the migrations in `apps/timer/drizzle/`:
+2. **Database:** create a Neon project (Postgres 17, in `aws-us-west-2` next to the functions in `pdx1`), then apply the
+   migrations in `apps/timer/drizzle/` with its **direct** (unpooled) connection string:
    `DATABASE_URL=… npm run db:migrate -w apps/timer`. After changing `src/server/schema.ts`, write a new migration with
    `npm run db:generate -w apps/timer` and commit it.
 3. **Vercel:** set the variables in the timer project (they're listed in `turbo.json`'s `build.env`, since the page reads
    whether sign-in is set up when it's built).
 
-Every table has row-level security on with no policies, so nothing is reachable through Supabase's public APIs; only the
-timer's server (connecting as the database owner) reads and writes them. better-auth's tables hold OAuth tokens, which is
+Every table has row-level security on with no policies (from when the database was on Supabase, where that kept it out of
+the public APIs), so only the timer's server, connecting as the database owner, reads and writes them. better-auth's tables hold OAuth tokens, which is
 another reason to keep it that way.
 
 **Previews:** WCA only redirects to registered URLs, so on Vercel, sign-in always goes through production and better-auth's
@@ -174,12 +175,29 @@ OAuth proxy plugin hands it back to the preview. That only works if previews use
 sets `pendingSync` on it (Dexie hooks, so every writer is covered). A sync posts those records with the cursor from the last
 sync; the server keeps each one only if it's newer than its copy (last edit wins, ties go to the server's copy:
 `packages/timer-core/src/sync.ts`) and returns everything changed since the cursor, in pages. Deletions are records too, so
-they sync the same way. Syncs run on sign-in, two seconds after a change, on focus, when back online and every three
-minutes. On first sign-in, solves made as a guest are added to the account or removed from the device (the person
+they sync the same way. Syncs run on sign-in, two seconds after a change, on focus, when back online, every three
+minutes, and as soon as another of the person's devices says it has sent changes (see Realtime below). On first sign-in, solves made as a guest are added to the account or removed from the device (the person
 chooses). Signing out clears the device.
 
 Tests (`src/server/sync.test.ts`) run the sync endpoint against PGlite (Postgres in-process) with the real migrations and
 real better-auth sessions.
+
+### Realtime
+
+Using a phone as stackmat pads (`/pad`) and live sync both run over realtime channels (`src/lib/pad/link.ts`): one per
+pairing code, and one per signed-in account, where a computer waiting for a phone announces its code and a device that
+has sent changes nudges the others to sync. Nothing is stored on them.
+
+| Variable | Used for |
+| --- | --- |
+| `NEXT_PUBLIC_REALTIME_PROVIDER` | `ably` to carry the channels on [Ably](https://ably.com) (production). |
+| `ABLY_API_KEY` | Server-only. Signs short-lived tokens at `/api/realtime/token`: anyone may use the pairing channels, a signed-in person also their own account channel. |
+| `NEXT_PUBLIC_SUPABASE_URL`, `NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY` | The fallback when the provider isn't `ably`: Supabase Realtime broadcast. |
+
+Ably bills browsers by monthly active user, so the browser uses `@ably/pubsub-device` and the token route
+`@ably/pubsub-server` (the older `ably` package is refused), and every token carries a stable client ID: the account's
+when signed in, otherwise the browser's own. With no provider set up the pads are hidden; a development build falls back
+to a channel between tabs of the same browser.
 
 ## MCP server
 

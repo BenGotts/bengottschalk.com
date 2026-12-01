@@ -13,8 +13,9 @@ let cached: TimerDb | null = null;
  * The database, or null when DATABASE_URL isn't set (sign-in and sync are
  * then unavailable and the timer stays local-only).
  *
- * `prepare: false` because Supabase's transaction pooler (port 6543, the
- * right choice for serverless functions) doesn't support prepared statements.
+ * `prepare: false` because the pooled connection (Neon's `-pooler` endpoint,
+ * the right choice for serverless functions) pools in transaction mode, where
+ * one connection's prepared statements can't be relied on in the next query.
  */
 export function getDb(): TimerDb | null {
   const url = serverEnv("DATABASE_URL");

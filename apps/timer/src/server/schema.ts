@@ -1,13 +1,14 @@
-// The timer's Postgres schema (Supabase in production), for Drizzle.
+// The timer's Postgres schema (Neon in production), for Drizzle.
 //
 // better-auth's tables (user, session, account, verification) hold sign-in
 // state. The timer's own tables mirror the records each device keeps in
 // IndexedDB (see @bengottschalk/timer-core), keyed by user and record id.
 // Times are milliseconds since 1970 as bigints, exactly as devices write them.
 //
-// Every table has row-level security switched on with no policies, so
-// nothing is reachable through Supabase's public APIs; only the server,
-// connecting as the database owner, reads and writes them.
+// Every table has row-level security switched on with no policies, so no
+// role but the owner can read them (it kept them out of Supabase's public
+// APIs when the database was there); only the server, connecting as the
+// database owner, reads and writes them.
 
 import { sql } from "drizzle-orm";
 import { bigint, boolean, index, integer, jsonb, pgSequence, pgTable, primaryKey, text, timestamp } from "drizzle-orm/pg-core";
