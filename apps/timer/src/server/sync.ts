@@ -67,6 +67,8 @@ const solveRecord = z.object({
   // Any short lowercase name, so a method a newer timer adds (new hardware) still syncs.
   // Older versions don't send it: it stays as stored (see KEPT_WHEN_NOT_SENT).
   timing: z.string().regex(/^[a-z][a-z0-9-]{0,39}$/).nullable().optional(),
+  // Newer too: older versions don't send it, and it stays as stored.
+  inspectionMs: z.number().int().nonnegative().nullable().optional(),
   createdAt: ms,
   updatedAt: ms,
   deletedAt: nullableMs,
@@ -110,7 +112,7 @@ export type TimerSyncResponse = SyncResponse<TimerSession, Solve, SotdMark>;
  * timer doesn't send them, so an edit from it keeps the stored value instead
  * of clearing it.
  */
-const KEPT_WHEN_NOT_SENT = new Set(["timing"]);
+const KEPT_WHEN_NOT_SENT = new Set(["timing", "inspectionMs"]);
 
 /** `SET col = excluded.col` for every column but the key, plus a new change cursor. */
 export function updateFromExcluded(table: PgTable, keys: string[]): Record<string, SQL> {

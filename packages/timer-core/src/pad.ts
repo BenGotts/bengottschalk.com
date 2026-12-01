@@ -45,6 +45,8 @@ export interface PadResult {
   timeMs: number;
   penalty: Penalty;
   memoMs: number | null;
+  /** How much inspection was used before the solve started; null without inspection. */
+  inspectionMs: number | null;
   /** In the caller's clock, like the touch times. */
   startedAt: number;
   endedAt: number;
@@ -146,10 +148,12 @@ export function padReduce(state: PadState, action: PadAction, config: PadConfig)
       if (config.memoSplit && state.memoMs === null) {
         return { state: { ...next, fresh: NONE, memoMs: Math.round(elapsed), awaitingClear: true } };
       }
-      const penalty = state.inspectionStartedAt === null ? "none" : inspectionPenalty(state.startedAt - state.inspectionStartedAt);
+      const inspected = state.inspectionStartedAt === null ? null : state.startedAt - state.inspectionStartedAt;
+      const penalty = inspected === null ? "none" : inspectionPenalty(inspected);
+      const inspectionMs = inspected === null ? null : Math.round(inspected);
       return {
         state: { ...next, phase: "stopped", fresh: NONE },
-        result: { timeMs: Math.round(elapsed), penalty, memoMs: state.memoMs, startedAt: state.startedAt, endedAt: action.time },
+        result: { timeMs: Math.round(elapsed), penalty, memoMs: state.memoMs, inspectionMs, startedAt: state.startedAt, endedAt: action.time },
       };
     }
 

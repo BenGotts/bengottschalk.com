@@ -36,6 +36,13 @@
       "when": 1795544278661,
       "tag": "0004_sotd_per_event",
       "breakpoints": true
+    },
+    {
+      "idx": 5,
+      "version": "7",
+      "when": 1796097505663,
+      "tag": "0005_inspection_used",
+      "breakpoints": true
     }
   ]
 }

@@ -56,6 +56,8 @@ export interface PhoneResult {
   timeMs: number;
   penalty: Penalty;
   memoMs: number | null;
+  /** How much inspection was used. Phones on an older version of the timer don't send it. */
+  inspectionMs?: number | null;
   /** Wall-clock times, from the phone's clock. */
   startedAt: number;
   endedAt: number;

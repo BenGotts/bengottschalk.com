@@ -126,6 +126,12 @@ export interface Solve {
   competition: CompetitionAttempt | null;
   /** Blindfolded: how long memorisation took, when split. */
   memoMs: number | null;
+  /**
+   * How much of the 15 seconds' inspection was used before the solve
+   * started (more than 15 s for a +2 or DNF). Only for solves timed here
+   * with inspection on; missing or null otherwise, and on older solves.
+   */
+  inspectionMs?: number | null;
   /** FMC: the solution and its move count. */
   fmc: FmcRecord | null;
   /** Multi-Blind: cubes solved out of attempted. */

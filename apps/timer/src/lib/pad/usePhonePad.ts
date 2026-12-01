@@ -149,6 +149,7 @@ export function usePhonePad({ state, onFinish }: { state: Omit<ComputerState, "t
         timeMs: msg.timeMs,
         penalty: msg.penalty,
         memoMs: msg.memoMs,
+        inspectionMs: msg.inspectionMs ?? null,
         startedAt: msg.startedAt,
         endedAt: msg.endedAt,
         timing: "phone-pads",

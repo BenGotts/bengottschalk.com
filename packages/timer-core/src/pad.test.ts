@@ -38,7 +38,7 @@ describe("padReduce", () => {
   it("starts when the first hand lifts and stops when both pads are covered", () => {
     const { state, results } = run([...start, down("left", 9000), down("right", 9012)]);
     expect(state.phase).toBe("stopped");
-    expect(results).toEqual([{ timeMs: 8012, penalty: "none", memoMs: null, startedAt: 1000, endedAt: 9012 }]);
+    expect(results).toEqual([{ timeMs: 8012, penalty: "none", memoMs: null, inspectionMs: null, startedAt: 1000, endedAt: 9012 }]);
   });
 
   it("one pad alone doesn't stop the solve", () => {
@@ -90,6 +90,11 @@ describe("padReduce", () => {
       expect(solve(14_000)).toBe("none");
       expect(solve(16_000)).toBe("+2");
       expect(solve(18_000)).toBe("dnf");
+    });
+
+    it("records how much inspection was used", () => {
+      const { results } = run([down("left", 0), up("left", 100), down("left", 7000), down("right", 7000), tick(7600), up("left", 8350), up("right", 8350), down("left", 15_000), down("right", 15_000)], config);
+      expect(results[0]).toMatchObject({ inspectionMs: 8250, penalty: "none", timeMs: 6650 });
     });
   });
 

@@ -113,6 +113,8 @@ export const solve = pgTable("solve", {
   entry: text("entry", { enum: ["timer", "typed", "stackmat", "import"] }).notNull(),
   /** How the time was taken (keyboard, touch, typed, …); null for solves saved before it was recorded. Not an enum, so new hardware needs no migration. */
   timing: text("timing").$type<TimingMethod>(),
+  /** How much inspection was used (ms), for solves timed with inspection on; null otherwise and on older solves. */
+  inspectionMs: integer("inspection_ms"),
   createdAt: ms("created_at").notNull(),
   updatedAt: ms("updated_at").notNull(),
   deletedAt: ms("deleted_at"),

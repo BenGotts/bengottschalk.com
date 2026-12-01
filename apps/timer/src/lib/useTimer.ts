@@ -29,6 +29,8 @@ export interface FinishedSolve {
   timeMs: number;
   penalty: Penalty;
   memoMs: number | null;
+  /** How much inspection was used, with inspection on (null without it, or from a phone that doesn't say). */
+  inspectionMs?: number | null;
   startedAt: number;
   endedAt: number;
   /** What started the solve: the space bar or a touch on the screen. */
@@ -147,13 +149,15 @@ export function useTimer({ enabled, canStart, inspection, holdMs, memoSplit, voi
         return;
       }
       const elapsed = Math.round(time - startRef.current);
-      const penalty = inspectionStartRef.current === null ? "none" : inspectionPenalty(startRef.current - inspectionStartRef.current);
+      const inspected = inspectionStartRef.current === null ? null : startRef.current - inspectionStartRef.current;
+      const penalty = inspected === null ? "none" : inspectionPenalty(inspected);
       go("stopped");
       clearCallouts();
       optionsRef.current.onFinish({
         timeMs: elapsed,
         penalty,
         memoMs: memoRef.current === null ? null : Math.round(memoRef.current),
+        inspectionMs: inspected === null ? null : Math.round(inspected),
         startedAt: wallClock(startRef.current),
         endedAt: wallClock(time),
         timing: startMethodRef.current,
