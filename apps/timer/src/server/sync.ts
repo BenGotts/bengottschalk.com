@@ -67,6 +67,20 @@ const solveRecord = z.object({
   // Any short lowercase name, so a method a newer timer adds (new hardware) still syncs.
   // Older versions don't send it: it stays as stored (see KEPT_WHEN_NOT_SENT).
   timing: z.string().regex(/^[a-z][a-z0-9-]{0,39}$/).nullable().optional(),
+  // A simulated competition round's attempt (newer: older versions leave it out, and it stays as stored).
+  // Unknown fields are kept, like `competition`'s.
+  sim: z.looseObject({
+    roundId: z.string().min(1).max(100),
+    attempt: z.number().int().positive(),
+    round: z.looseObject({
+      eventId: z.string().min(1).max(20),
+      roundTypeId: z.string().max(10),
+      format: z.enum(["a", "m", "1", "2", "3"]),
+      cutoff: z.object({ attempts: z.number().int().positive(), value: z.number().nonnegative() }).nullable(),
+      timeLimit: z.object({ ms: z.number().int().positive(), cumulative: z.boolean() }).nullable(),
+      cubes: z.number().int().positive().optional(),
+    }),
+  }).nullable().optional(),
   createdAt: ms,
   updatedAt: ms,
   deletedAt: nullableMs,
@@ -110,7 +124,7 @@ export type TimerSyncResponse = SyncResponse<TimerSession, Solve, SotdMark>;
  * timer doesn't send them, so an edit from it keeps the stored value instead
  * of clearing it.
  */
-const KEPT_WHEN_NOT_SENT = new Set(["timing"]);
+const KEPT_WHEN_NOT_SENT = new Set(["timing", "sim"]);
 
 /** `SET col = excluded.col` for every column but the key, plus a new change cursor. */
 export function updateFromExcluded(table: PgTable, keys: string[]): Record<string, SQL> {

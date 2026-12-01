@@ -1,5 +1,6 @@
 import { timerEvent } from "./events";
 import { parseFmcSolution } from "./fmc";
+import type { SimAttempt } from "./competitionSim";
 
 export type Penalty = "none" | "+2" | "dnf";
 
@@ -134,6 +135,8 @@ export interface Solve {
   entry: "timer" | "typed" | "stackmat" | "import";
   /** How the time was taken. Missing on solves saved before it was recorded: use `timingOf`. */
   timing?: TimingMethod | null;
+  /** An attempt in a simulated competition round (see competitionSim.ts); missing or null for every other solve. */
+  sim?: SimAttempt | null;
   createdAt: number;
   updatedAt: number;
   /** Deleted solves are kept (marked) so the deletion reaches other devices. */
