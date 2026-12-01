@@ -91,7 +91,9 @@ function SimHistory({ eventId, solves, practice, precision }: Props) {
           {shown.map((round) => {
             const result = roundResult(round.config, round.solves);
             const outcome = result.ended === "cutoff" ? "Cutoff missed" : result.ended === "time-limit" ? "Time limit" : result.ended === null ? "Unfinished" : null;
-            const headline = result.averageKind && result.average !== null ? formatMean(eventId, result.average, precision) : result.bestIndex === null ? "DNF" : formatAttempt(round.solves[result.bestIndex], precision);
+            // Ranked as at a competition: by the average for ao5 and mo3 rounds, by the best single for best-of rounds.
+            const ranksByAverage = round.config.format === "a" || round.config.format === "m";
+            const headline = ranksByAverage && result.average !== null ? formatMean(eventId, result.average, precision) : result.bestIndex === null ? "DNF" : formatAttempt(round.solves[result.bestIndex], precision);
             return (
               <li key={round.roundId}>
                 <button type="button" className="flex w-full flex-wrap items-center gap-x-3 gap-y-1 px-3 py-2 text-left hover:bg-base-200" aria-expanded={open === round.roundId} onClick={() => setOpen(open === round.roundId ? null : round.roundId)}>
