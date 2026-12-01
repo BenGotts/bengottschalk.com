@@ -1,6 +1,7 @@
 import { timerEvent } from "./events";
 import { parseFmcSolution } from "./fmc";
 import type { SimAttempt } from "./competitionSim";
+import type { SolveSplits } from "./splits";
 
 export type Penalty = "none" | "+2" | "dnf";
 
@@ -125,8 +126,10 @@ export interface Solve {
   source: SolveSource;
   /** Competition attempts only (read-only, from WCA results); null for home solves. */
   competition: CompetitionAttempt | null;
-  /** Blindfolded: how long memorisation took, when split. */
+  /** Blindfolded: how long memorisation took, when split. Also set (from `splits`) by split solves of blindfolded events. */
   memoMs: number | null;
+  /** Split timing: the steps and when each ended (see splits.ts). Missing on solves that weren't split, and on older ones. */
+  splits?: SolveSplits | null;
   /** FMC: the solution and its move count. */
   fmc: FmcRecord | null;
   /** Multi-Blind: cubes solved out of attempted. */
