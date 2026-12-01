@@ -52,6 +52,7 @@ import SotdList from "./SotdList";
 import StatsPanel from "./StatsPanel";
 import TimeDisplay from "./TimeDisplay";
 import TypingEntry from "./TypingEntry";
+import CaseTrainerLink from "./caseTrainer/CaseTrainerLink";
 
 type Dialog = "sessions" | "settings" | "import" | "start-temporary" | "summary" | "scramble" | "custom-scramble" | "phone" | null;
 /** Which screen a phone shows (wide screens show the timer and the side panel together, and settings in a dialog). */
@@ -451,6 +452,7 @@ export default function TimerApp({ authEnabled }: { authEnabled: boolean }) {
         {/* Phones have no sidebar, so the event and session stay in the header. */}
         <div className="order-3 flex w-full min-w-0 items-center gap-2 lg:hidden">{eventControls}</div>
         <div className="order-2 ml-auto flex items-center gap-1 lg:order-3">
+          <CaseTrainerLink />
           {pad.available && (
             <button type="button" className="btn btn-ghost btn-sm gap-1.5" onClick={() => setDialog("phone")} aria-label={pad.connected ? "Phone timer: connected" : "Use phone as timer"} title="Use phone as timer">
               <FaMobileScreen className="size-4" aria-hidden />
