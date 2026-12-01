@@ -23,6 +23,7 @@ import TimeDisplay from "../TimeDisplay";
 import CasePicker from "./CasePicker";
 import CasePicture from "./CasePicture";
 import CaseStatsTable from "./CaseStatsTable";
+import { SampleDataBadge, withPreviewAttempts } from "@/preview-seed/case-trainer"; // PREVIEW-SEED
 
 type View = "practice" | "cases" | "stats";
 
@@ -78,7 +79,9 @@ function Trainer({ prefs, onPrefs, stored, view, onView }: TrainerProps) {
   const scheme = colorsForEvent(stored, set.eventId);
   const precision = settings.precision;
 
-  const attempts = useAttempts(set.id, mode);
+  // PREVIEW-SEED: without the sample data this is just `const attempts = useAttempts(set.id, mode);`.
+  const savedAttempts = useAttempts(set.id, mode);
+  const attempts = useMemo(() => withPreviewAttempts(savedAttempts, set, mode), [savedAttempts, set, mode]); // PREVIEW-SEED
   const { current, error: queueError, next } = useCaseQueue(set, practised, attempts);
   const currentCase = current ? set.cases.find((c) => c.id === current.caseId) ?? null : null;
 
@@ -121,6 +124,7 @@ function Trainer({ prefs, onPrefs, stored, view, onView }: TrainerProps) {
       <header className="focus-fade flex shrink-0 flex-wrap items-center gap-x-3 gap-y-2 border-b border-base-300 bg-base-200 px-3 py-2 lg:h-14 lg:flex-nowrap lg:py-0">
         <Link href="/" className="btn btn-ghost btn-sm gap-2" aria-label="Back to the timer"><FaArrowLeft aria-hidden /> <span className="hidden sm:inline">Timer</span></Link>
         <h1 className="text-base font-semibold">Case trainer</h1>
+        <SampleDataBadge set={set} mode={mode} /> {/* PREVIEW-SEED */}
         <div className="ml-auto flex items-center gap-2">
           <select className="select select-sm w-auto" value={set.id} onChange={(e) => setSet(e.target.value)} aria-label="Case set">
             {CASE_SETS.map((s) => <option key={s.id} value={s.id}>{s.name}</option>)}
