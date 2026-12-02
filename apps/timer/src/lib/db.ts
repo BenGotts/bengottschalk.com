@@ -95,7 +95,8 @@ const notifyLocalChange = () => {
 
 // Sessions saved before sessions had a kind are temporary. They're read that
 // way rather than rewritten, and sync with the kind once next edited.
-db.sessions.hook("reading", (session: TimerSession) => withSessionKind(session));
+// (Dexie runs the hook on `get` even when nothing was found.)
+db.sessions.hook("reading", (session: StoredSession | undefined) => session && withSessionKind(session));
 
 for (const table of [db.solves, db.sessions, db.sotdMarks] as Table<SyncFlag>[]) {
   table.hook("creating", (_key, record, tx) => {
