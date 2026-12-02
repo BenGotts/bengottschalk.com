@@ -1,0 +1,24 @@
+"Puzzle";"Category";"Time(millis)";"Date(millis)";"Scramble";"Penalty";"Comment"
+"333";"Normal";"4680";"1548793516257";"B2 L D B' L F2 B2 D2 L2 B R' U2 B' U2 B2 D2 R2 L2";"0";""
+"333";"Normal";"10120";"1548794204889";"B L D' L U F' U2 B' R D' R' L2 B' U2 L2 B R2 U2 R2 B2";"0";""
+"333";"bld";"236990";"1550640254726";"R' U2 B2 R' U2 F' L' F L B2 D R2 D L2 D R2 D2 F2 L2 D2";"0";""
+"pyra";"Normal";"8140";"1550100788543";"L U' L R B' R' U' L U L' R u l' b";"0";""
+"mega";"Normal";"75700";"1551216633838";"R-- D-- R-- D-- R++ D-- R++ D-- R-- D++ U
+R++ D++ R-- D++ R++ D-- R-- D-- R++ D++ U
+R-- D++ R++ D-- R++ D-- R++ D-- R++ D-- U'
+R++ D++ R++ D++ R-- D++ R-- D-- R++ D++ U
+R++ D++ R-- D++ R-- D++ R++ D++ R++ D-- U'
+R++ D++ R++ D++ R++ D-- R++ D++ R-- D++ U
+R-- D++ R++ D-- R-- D++ R++ D-- R++ D-- U'";"0";""
+"444";"4bld";"782030";"1551819105515";"B2 L2 R2 D' F2 U' F2 U2 R' B L' F' D U F L U L' F U2 Fw2 Uw2 F' L2 U Fw2 Rw2 B Uw2 L2 D L2 D' Rw D2 F' D Rw' Uw F2 L U' Rw' B' Uw2";"0";""
+"333";"oh";"21240";"1552450321314";"B2 L' D F' L B U' F2 U F2 R F2 U R2 B2 U F2 D'";"0";""
+"333";"feet";"47900";"1555168552164";"B2 F2 L2 D' F2 U' R2 U2 R2 B' L' B2 U2 L' D2 B' U L2 F";"0";""
+"333";"bld";"117026";"1557436165405";"F B R' F' U B' D F L B D R' U2 F2 R' U2 F2 U2 B2";"2";""
+"333";"Normal";"13357";"1562995590771";"L2 U2 L F L2 U' D R2 L F2 U2 B' U2 B' L2 D2 F L2 B'";"1";""
+"sq1";"Normal";"5880";"1563168489896";"(3,2) / (4,1) / (-4,-1) / (3,-3) / (-2,-2) / (2,0) / (-3,0) / (0,-3) / (4,-3) / (4,0) / (6,0) /";"0";"3 step solve; pj/pj with flip"
+"sq1";"oh";"29980";"1639818882181";"(-5,0) / (0,-3) / (0,-3) / (-3,0) / (3,0) / (-1,-4) / (-2,0) / (-3,-3) / (5,0) / (-4,0) / (-2,-4) / (4,0) / (-4,0)";"0";""
+"555";"Normal";"0";"1648753457903";"Dw R2 B2 Lw' Rw' R2 U2 B' Dw2 Rw' B' R2 F2 U' Dw' Fw' Uw F B' Lw2 R Bw2 Uw F2 R2 Lw2 Rw2 U' B' R' Uw' Fw Lw2 F' U2 F Rw2 Dw' R' L Bw' Lw2 Dw2 Rw Dw' Uw R F2 R' D' Dw Lw' Dw F Bw2 Lw2 Rw Dw U Lw2";"2";""
+"333";"cute cube ";"20280";"1666631340185";"U2 R' F2 D2 L R2 D2 B2 D L D' U2 B L U' L2 U B' F2";"0";""
+"clock";"stone ";"10220";"1735196729060";"UR5- DR1- DL3- UL0+ U2- R4+ D2- L4+ ALL6+ y2 U5- R3+ D1- L1- ALL1+ UR DR UL";"0";""
+"fto";"Normal";"41251";"1783130139395";"R D' R D' L R D' B BR' R' D' BR' B' R' D R' B' L' D BR' BL' U' B' D B' BL' F ";"0";""
+"333oh";"no table";"19604";"1786643502696";"R U2 R2 D2 U2 B D2 F R2 D' L' B2 U B' F U2 F2 R U";"0";""
