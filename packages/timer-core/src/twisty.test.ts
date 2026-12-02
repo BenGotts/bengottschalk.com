@@ -1,9 +1,7 @@
-import { readFileSync } from "node:fs";
 import { describe, expect, it } from "vitest";
 import { guessTwistyGroup, looksLikeTwistyBackup, parseTwistyBackup, readTwistyLines } from "./twisty";
-
 // A few lines of a real Cubic Timer backup.
-const file = readFileSync(new URL("./fixtures/twisty-backup.txt", import.meta.url), "utf8");
+import file from "./fixtures/twisty-backup.txt?raw";
 
 describe("parseTwistyBackup", () => {
   const { groups, unreadable } = parseTwistyBackup(file);
