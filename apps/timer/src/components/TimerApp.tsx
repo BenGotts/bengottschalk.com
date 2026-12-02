@@ -5,7 +5,7 @@ import Link from "next/link";
 import { useLiveQuery } from "dexie-react-hooks";
 import { FaArrowLeft, FaArrowRight, FaChartSimple, FaCodeBranch, FaFlagCheckered, FaGear, FaListUl, FaMobileScreen, FaPen, FaXmark, FaPlus, FaRegCopy, FaStar, FaStopwatch, FaTrophy } from "react-icons/fa6";
 import { timerEvent } from "@bengottschalk/timer-core/events";
-import { acceptsSolves, isMainSession, mainSessionId, reachesGoal, sessionSolves, updateSessionSolves, type SessionView, type TimerSession } from "@bengottschalk/timer-core/sessions";
+import { acceptsSolves, isMainSession, isTemporarySession, mainSessionId, reachesGoal, sessionSolves, updateSessionSolves, type SessionView, type TimerSession } from "@bengottschalk/timer-core/sessions";
 import { solveValue, type Solve, type TimingMethod } from "@bengottschalk/timer-core/solve";
 import { DEFAULT_AVERAGES, isNewBest, rollingAverages, uniqueSpecs, updateRolling, updateStats, type AverageSpec, type RollingState, type StatsState } from "@bengottschalk/timer-core/stats";
 import { localDate, sotdByEventDay, sotdKey, sotdReplaceQuestion, type SotdDetails, type SotdMark } from "@bengottschalk/timer-core/sotd";
@@ -380,7 +380,9 @@ export default function TimerApp({ authEnabled }: { authEnabled: boolean }) {
   const bestSingle = stats.count >= 2 && stats.bestIndex === stats.count - 1;
   const newBest = phase === "idle" && bestSingle;
   const goalReached = current && !isMainSession(current) && current.status === "active" && current.goal !== null && ownCount >= current.goal;
-  const temporary = current && !isMainSession(current) ? current : null;
+  // The branch being timed in, if not Main: a temporary session (which ends) or a named one (which doesn't).
+  const branch = current && !isMainSession(current) ? current : null;
+  const temporary = branch && isTemporarySession(branch) ? branch : null;
   // Never in the middle of a solve: it waits until the timer is idle again.
   const endOpen = temporary !== null && endFor === temporary.id && temporary.status === "active" && phase === "idle";
   const backToMain = useCallback(() => {
@@ -422,10 +424,10 @@ export default function TimerApp({ authEnabled }: { authEnabled: boolean }) {
     <>
       <EventPicker eventId={activeEventId} onChange={setEventId} />
       <button type="button" className="btn btn-sm min-w-0" onClick={() => setDialog("sessions")}>
-        <FaCodeBranch aria-hidden /> <span className="truncate">{temporary ? temporary.name : "Main"}</span>
-        {temporary && <span className="timer-digits text-muted">{temporary.goal === null ? ownCount : `${ownCount} / ${temporary.goal}`}</span>}
+        <FaCodeBranch aria-hidden /> <span className="truncate">{branch ? branch.name : "Main"}</span>
+        {branch && <span className="timer-digits text-muted">{branch.goal === null ? ownCount.toLocaleString() : `${ownCount} / ${branch.goal}`}</span>}
       </button>
-      {!temporary && main && (
+      {!branch && main && (
         <button type="button" className="btn btn-sm btn-ghost shrink-0" onClick={() => setDialog("start-temporary")} aria-label="New temporary session">
           <FaPlus aria-hidden /> <span className="hidden sm:inline">Temporary session</span>
         </button>
@@ -624,7 +626,7 @@ export default function TimerApp({ authEnabled }: { authEnabled: boolean }) {
         {shownView === "settings" && (
           <section className="focus-fade relative min-h-0 flex-1 overflow-y-auto overscroll-contain px-4 pt-4 pb-6 lg:hidden" aria-labelledby="settings-heading">
             <h2 id="settings-heading" className="mb-4 text-lg font-semibold">Settings</h2>
-            <SettingsPanel stored={storedSettings} eventId={activeEventId} onChange={setSettings} onImportCsTimer={openImport} authEnabled={authEnabled} />
+            <SettingsPanel stored={storedSettings} eventId={activeEventId} onChange={setSettings} onImport={openImport} authEnabled={authEnabled} />
           </section>
         )}
       </div>
@@ -689,7 +691,7 @@ export default function TimerApp({ authEnabled }: { authEnabled: boolean }) {
           onOpenSolve={(s) => setOpenSolveId(s.id)}
         />
       )}
-      <SettingsDialog open={dialog === "settings"} onClose={closeDialog} stored={storedSettings} eventId={activeEventId} onChange={setSettings} onImportCsTimer={openImport} authEnabled={authEnabled} />
+      <SettingsDialog open={dialog === "settings"} onClose={closeDialog} stored={storedSettings} eventId={activeEventId} onChange={setSettings} onImport={openImport} authEnabled={authEnabled} />
       <ImportDialog open={dialog === "import"} onClose={closeDialog} />
       <PhonePadDialog open={dialog === "phone"} onClose={() => setDialog(null)} pad={pad} />
       {authEnabled && (

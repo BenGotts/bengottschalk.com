@@ -21,7 +21,7 @@ interface PanelProps {
   /** The event on screen, whose own settings "This event" changes. */
   eventId: string;
   onChange: (stored: StoredSettings) => void;
-  onImportCsTimer: () => void;
+  onImport: () => void;
   /** Whether signing in with WCA is set up on this server. */
   authEnabled: boolean;
 }
@@ -48,11 +48,11 @@ const isPrecision = (value: string): value is Settings["precision"] => value ===
 type Scope = "all" | "event";
 
 /** The settings in a dialog: how wide screens open them (phones have a Settings tab with the same panel). */
-function SettingsDialog({ open, onClose, onImportCsTimer, ...panel }: Props) {
+function SettingsDialog({ open, onClose, onImport, ...panel }: Props) {
   return (
     <Modal open={open} onClose={onClose} title="Settings">
       {/* The import has its own dialog, so this one closes first. */}
-      <SettingsPanel {...panel} onImportCsTimer={() => { onClose(); onImportCsTimer(); }} />
+      <SettingsPanel {...panel} onImport={() => { onClose(); onImport(); }} />
     </Modal>
   );
 }
@@ -62,7 +62,7 @@ function SettingsDialog({ open, onClose, onImportCsTimer, ...panel }: Props) {
  * setting an event can have for itself shows whether it's the event's own
  * value (with a reset back to the one for all events) or the shared one.
  */
-function SettingsPanelInner({ stored, eventId, onChange, onImportCsTimer, authEnabled }: PanelProps) {
+function SettingsPanelInner({ stored, eventId, onChange, onImport, authEnabled }: PanelProps) {
   const [message, setMessage] = useState<string | null>(null);
   const [scope, setScope] = useState<Scope>("all");
   const event = timerEvent(eventId);
@@ -168,7 +168,7 @@ function SettingsPanelInner({ stored, eventId, onChange, onImportCsTimer, authEn
           <p className="text-xs text-muted">Solves are saved in this browser, so the timer works offline.</p>
           {authEnabled && <AccountSettings />}
           <div className="flex flex-wrap gap-2">
-            <button type="button" className="btn btn-sm" onClick={onImportCsTimer}>Import from csTimer</button>
+            <button type="button" className="btn btn-sm" onClick={onImport}>Import from csTimer or Twisty Timer</button>
             <button type="button" className="btn btn-sm" onClick={() => void download()}>Download a backup</button>
             <label className="btn btn-sm">
               Restore a backup
