@@ -45,7 +45,7 @@ export interface SyncState {
   /** Whether the question about those solves is showing (it can be put off and reopened). */
   askingAboutUnsynced: boolean;
   error: string | null;
-  /** While a big download is under way (a new device, say): records received so far, of about how many. */
+  /** While a big download (a new device, say) or upload (an import) is under way: records received or sent so far, of about how many. */
   progress: { done: number; total: number } | null;
 }
 
@@ -128,6 +128,7 @@ async function requestSync(cursor: number, changes: Changes): Promise<TimerSyncR
  */
 async function syncRounds(): Promise<boolean> {
   let received = 0;
+  let uploaded = 0;
   let sent = false;
   let prefetched: { cursor: number; response: Promise<TimerSyncResponse> } | null = null;
   try {
@@ -169,7 +170,10 @@ async function syncRounds(): Promise<boolean> {
       });
 
       received += data.changes.sessions.length + data.changes.solves.length + data.changes.sotd.length;
-      if (data.hasMore) setState({ progress: { done: received, total: received + (data.remaining ?? 0) } });
+      uploaded += sessions.length + solves.length + sotd.length;
+      // A big upload (an import) shows how far along it is too.
+      if (morePending) setState({ progress: { done: uploaded, total: uploaded + (await countPendingChanges()) } });
+      else if (data.hasMore) setState({ progress: { done: received, total: received + (data.remaining ?? 0) } });
       if (!data.hasMore && !morePending) return sent;
     }
   } finally {

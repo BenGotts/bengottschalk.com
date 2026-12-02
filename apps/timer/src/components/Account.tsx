@@ -128,7 +128,7 @@ function AccountButtonInner() {
       <summary className="btn btn-sm btn-ghost gap-2" aria-label={`Account: ${sync.user.name}. ${STATUS_TEXT[sync.status]}`}>
         <StatusIcon status={sync.status} />
         {results?.loading && <LuTrophy className="size-4 animate-pulse text-ink-gold" aria-label="Loading WCA results" />}
-        {/* A big download (a new device) shows how far along it is, without opening the menu. */}
+        {/* A big download (a new device) or upload (an import) shows how far along it is, without opening the menu. */}
         {sync.status === "syncing" && sync.progress && sync.progress.total > 0 && (
           <span className="text-xs tabular-nums text-muted">{Math.floor((sync.progress.done / sync.progress.total) * 100)}%</span>
         )}

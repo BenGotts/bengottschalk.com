@@ -2,7 +2,7 @@
   "name": "@bengottschalk/timer-core",
   "version": "0.0.0",
   "private": true,
-  "description": "The timer's logic with no UI: times, penalties, averages, events, sessions and branches, Solve of the Day, and the csTimer import.",
+  "description": "The timer's logic with no UI: times, penalties, averages, events, sessions and branches, Solve of the Day, and the csTimer and Twisty Timer imports.",
   "type": "module",
   "exports": {
     "./*": "./src/*.ts"

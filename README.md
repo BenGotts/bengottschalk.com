@@ -17,7 +17,7 @@ and shared packages:
 | `packages/cube` | The self-solving cube (`TwistyCube`) and Square-1 (`SquareOne`, on the links page), their turn models, and the solves they play |
 | `packages/theme` | The "Midnight Cube" DaisyUI themes and Tailwind tokens (`theme.css`), and theme names |
 | `packages/wca` | WCA event names and result formatting |
-| `packages/timer-core` | The timer's logic with no UI: times, averages, events, sessions and branches, Solve of the Day, csTimer import |
+| `packages/timer-core` | The timer's logic with no UI: times, averages, events, sessions and branches, Solve of the Day, csTimer and Twisty Timer imports |
 
 Packages ship TypeScript source; each app lists them in `transpilePackages` in its `next.config.ts`.
 
@@ -116,7 +116,8 @@ so it works offline. Signing in with a WCA account syncs solves across devices (
   Multi-Blind makes a scramble per cube and asks how many were solved.
 - **Sessions:** each event has a Main session. A branch (e.g. an ao100 attempt with a goal) holds its own solves until
   it's merged into Main (its solves join in the order they were done, and it stays as a read-only record) or discarded.
-  A solve never moves sessions; Main's view includes merged branches (`packages/timer-core/src/sessions.ts`).
+  A solve never moves sessions; Main's view includes merged branches (`packages/timer-core/src/sessions.ts`). Named
+  sessions (a stone cube, 7-simul, a bar crawl) are long-lived branches that always take solves and never count in Main.
 - **Competition attempts:** for people signed in with WCA (using their WCA ID), every
   official attempt joins its event's Main session as a read-only solve with a trophy, counted in stats and averages
   (filter: All / Home / Competition). Results come straight from the WCA API in the browser (it allows any origin),
@@ -130,7 +131,8 @@ so it works offline. Signing in with a WCA account syncs solves across devices (
 - **Solve of the Day:** one per day, kept apart from solves, so competition attempts can be marked too. "Copy for
   Claude" copies the details for the Solve of the Day skill (for competition attempts: competition, round, attempt,
   placing, round average and records).
-- **csTimer import** (Settings → Import from csTimer), and JSON backup and restore.
+- **csTimer and Twisty Timer import** (Settings → Import from csTimer or Twisty Timer; Cubic Timer backups too): each
+  session or category goes into an event's Main or a named session of its own. And JSON backup and restore.
 - **Shortcuts** (timer idle): Alt+1 / Alt+2 / Alt+3 set the last solve to OK / +2 / DNF, Alt+S marks it Solve of the
   Day, Alt+Z deletes it, Alt+N skips to a new scramble, Escape cancels inspection.
 
