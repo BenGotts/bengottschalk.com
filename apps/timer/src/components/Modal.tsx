@@ -23,8 +23,10 @@ export default function Modal({ open, onClose, title, children, wide }: Props) {
   }, [open]);
 
   // The native close event also fires when `open` turns false; only report closes the person started (Escape, the backdrop).
-  const handleClose = () => {
-    if (openRef.current) onClose();
+  // React passes a dialog's close on to the dialogs it's inside, so a dialog opened from another one (an average from
+  // Personal bests, say) would close both: only this dialog's own close counts.
+  const handleClose = (e: React.SyntheticEvent<HTMLDialogElement>) => {
+    if (e.target === e.currentTarget && openRef.current) onClose();
   };
 
   return (

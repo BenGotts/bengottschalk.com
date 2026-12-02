@@ -3,7 +3,7 @@
 import { Fragment, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import Link from "next/link";
 import { useLiveQuery } from "dexie-react-hooks";
-import { FaArrowLeft, FaArrowRight, FaChartSimple, FaCodeBranch, FaFlagCheckered, FaGear, FaListUl, FaMobileScreen, FaPen, FaXmark, FaPlus, FaRegCopy, FaStar, FaStopwatch, FaTrophy } from "react-icons/fa6";
+import { FaArrowLeft, FaArrowRight, FaChartSimple, FaCodeBranch, FaFlagCheckered, FaGear, FaListUl, FaMedal, FaMobileScreen, FaPen, FaXmark, FaPlus, FaRegCopy, FaStar, FaStopwatch, FaTrophy } from "react-icons/fa6";
 import { timerEvent } from "@bengottschalk/timer-core/events";
 import { acceptsSolves, isMainSession, mainSessionId, reachesGoal, sessionSolves, updateSessionSolves, type SessionView, type TimerSession } from "@bengottschalk/timer-core/sessions";
 import { solveValue, type Solve, type TimingMethod } from "@bengottschalk/timer-core/solve";
@@ -37,6 +37,7 @@ import LastSolveActions from "./LastSolveActions";
 import Modal from "./Modal";
 import MultiBlindSetup from "./MultiBlindSetup";
 import NumberField from "./NumberField";
+import PersonalBestsDialog from "./PersonalBestsDialog";
 import PhonePadDialog from "./pad/PhonePadDialog";
 import ScrambleImage from "./ScrambleImage";
 import ClippedScramble from "./ClippedScramble";
@@ -53,7 +54,7 @@ import StatsPanel from "./StatsPanel";
 import TimeDisplay from "./TimeDisplay";
 import TypingEntry from "./TypingEntry";
 
-type Dialog = "sessions" | "settings" | "import" | "start-temporary" | "summary" | "scramble" | "custom-scramble" | "phone" | null;
+type Dialog = "sessions" | "settings" | "import" | "start-temporary" | "summary" | "scramble" | "custom-scramble" | "phone" | "pbs" | null;
 /** Which screen a phone shows (wide screens show the timer and the side panel together, and settings in a dialog). */
 type MobileView = "timer" | "solves" | "stats" | "sotd" | "settings";
 
@@ -342,8 +343,18 @@ export default function TimerApp({ authEnabled }: { authEnabled: boolean }) {
     return () => window.removeEventListener("keydown", onKey);
   }, [phase, padBusy, padCancel, lastHomeSolve, sotdMap, sotdEnabled, scramble, settings.precision]);
 
-  const openSolve = useMemo(() => (openSolveId === null ? null : allSolves.find((s) => s.id === openSolveId) ?? null), [allSolves, openSolveId]);
-  const openSolveReadOnly = openSolve ? !sessions.some((s) => s.id === openSolve.sessionId && acceptsSolves(s)) : true;
+  const openHere = useMemo(() => (openSolveId === null ? null : allSolves.find((s) => s.id === openSolveId) ?? null), [allSolves, openSolveId]);
+  // A solve of another event (opened from Personal bests) isn't held here, so it's read on its own, with its session.
+  const openElsewhere = useLiveQuery(async () => {
+    if (openSolveId === null || openHere !== null) return null;
+    const solve = await db.solves.get(openSolveId);
+    if (!solve) return null;
+    const session = await db.sessions.get(solve.sessionId);
+    return { solve, writable: session !== undefined && acceptsSolves(session) };
+  }, [openSolveId, openHere !== null]);
+  const elsewhere = openHere === null && openElsewhere?.solve.id === openSolveId ? openElsewhere : null;
+  const openSolve = openHere ?? elsewhere?.solve ?? null;
+  const openSolveReadOnly = openHere ? !sessions.some((s) => s.id === openHere.sessionId && acceptsSolves(s)) : !elsewhere?.writable;
 
   const sotdDetails = useCallback((solve: Solve): SotdDetails => {
     const session = sessions.find((s) => s.id === solve.sessionId);
@@ -356,9 +367,10 @@ export default function TimerApp({ authEnabled }: { authEnabled: boolean }) {
       ao5: rollingAverages(upTo, { kind: "average", size: 5 }).at(-1) ?? null,
       ao12: rollingAverages(upTo, { kind: "average", size: 12 }).at(-1) ?? null,
       wasPersonalBest: isNewBest(upTo),
-      sessionName: `${event.name} · ${session && !isMainSession(session) ? session.name : "Main"}`,
+      // A solve of another event isn't among this event's sessions: its own event, and Main unless known.
+      sessionName: `${timerEvent(solve.eventId).name} · ${session && !isMainSession(session) ? session.name : "Main"}`,
     };
-  }, [sessions, main, allSolves, event.name]);
+  }, [sessions, main, allSolves]);
 
   const openFromSotd = useCallback((solve: Solve) => {
     if (solve.eventId !== activeEventId) setEventId(solve.eventId);
@@ -457,6 +469,7 @@ export default function TimerApp({ authEnabled }: { authEnabled: boolean }) {
               {pad.code && <span className={`size-2 rounded-full ${pad.connected ? "bg-success" : "bg-warning"}`} aria-hidden />}
             </button>
           )}
+          <button type="button" className="btn btn-ghost btn-sm btn-square" onClick={() => setDialog("pbs")} aria-label="Personal bests" title="Personal bests"><FaMedal className="size-4" aria-hidden /></button>
           {authEnabled && <AccountButton />}
           {/* Wide screens only: phones have a Settings tab. */}
           <button type="button" className="btn btn-ghost btn-sm btn-square hidden lg:inline-flex" onClick={() => setDialog("settings")} aria-label="Settings"><FaGear className="size-4" aria-hidden /></button>
@@ -691,6 +704,7 @@ export default function TimerApp({ authEnabled }: { authEnabled: boolean }) {
       )}
       <SettingsDialog open={dialog === "settings"} onClose={closeDialog} stored={storedSettings} eventId={activeEventId} onChange={setSettings} onImportCsTimer={openImport} authEnabled={authEnabled} />
       <ImportDialog open={dialog === "import"} onClose={closeDialog} />
+      <PersonalBestsDialog open={dialog === "pbs"} onClose={closeDialog} precision={settings.precision} onOpenSolve={openSolveOf} />
       <PhonePadDialog open={dialog === "phone"} onClose={() => setDialog(null)} pad={pad} />
       {authEnabled && (
         <>

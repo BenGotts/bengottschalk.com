@@ -63,6 +63,9 @@ const dateOnly = new Intl.DateTimeFormat(undefined, { dateStyle: "medium" });
 
 export const formatDateTime = (ms: number) => dateTime.format(ms);
 
+/** Just the local date of a moment, like "Dec 2, 2026". */
+export const formatDate = (ms: number) => dateOnly.format(ms);
+
 /** `"2026-11-23"` → a local date label. */
 export const formatDay = (day: string) => {
   const [y, m, d] = day.split("-").map(Number);
