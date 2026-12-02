@@ -11,7 +11,7 @@
 
 import { sql } from "drizzle-orm";
 import { bigint, boolean, index, integer, jsonb, pgSequence, pgTable, primaryKey, text, timestamp } from "drizzle-orm/pg-core";
-import type { CompetitionAttempt, FmcRecord, MultiBlindResult, TimingMethod } from "@bengottschalk/timer-core/solve";
+import type { CompetitionAttempt, FmcRecord, ImportSource, MultiBlindResult, TimingMethod } from "@bengottschalk/timer-core/solve";
 
 // ---------------------------------------------------------------------------
 // better-auth
@@ -87,6 +87,8 @@ export const timerSession = pgTable("timer_session", {
   name: text("name").notNull(),
   goal: integer("goal"),
   status: text("status", { enum: ["active", "merged", "discarded"] }).notNull(),
+  /** A branch's kind: temporary (can be merged into Main) or named (long-lived, never in Main). Sessions from before kinds are temporary. */
+  kind: text("kind", { enum: ["temporary", "named"] }).notNull().default("temporary"),
   createdAt: ms("created_at").notNull(),
   updatedAt: ms("updated_at").notNull(),
   mergedAt: ms("merged_at"),
@@ -113,6 +115,8 @@ export const solve = pgTable("solve", {
   entry: text("entry", { enum: ["timer", "typed", "stackmat", "import"] }).notNull(),
   /** How the time was taken (keyboard, touch, typed, …); null for solves saved before it was recorded. Not an enum, so new hardware needs no migration. */
   timing: text("timing").$type<TimingMethod>(),
+  /** The app an imported solve came from (csTimer, Twisty Timer, …); null for other solves and for imports from before it was recorded. Not an enum either. */
+  importedFrom: text("imported_from").$type<ImportSource>(),
   createdAt: ms("created_at").notNull(),
   updatedAt: ms("updated_at").notNull(),
   deletedAt: ms("deleted_at"),

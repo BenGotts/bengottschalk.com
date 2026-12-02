@@ -71,3 +71,30 @@ describe("0004: a Solve of the Day for each event", () => {
     await expect(client.exec(`insert into sotd_mark (user_id, date, solve_id, updated_at) values ('u1', '2026-11-20', 'b', 8)`)).rejects.toThrow();
   }, 60_000);
 });
+
+describe("0005: named sessions, and where imported solves came from", () => {
+  it("makes every session saved before it temporary and leaves imported solves' app unknown", async () => {
+    const client = new PGlite();
+    const db = drizzle(client);
+    await migrate(db, { migrationsFolder: migrationsBefore("0005_named_sessions") });
+
+    await client.exec(`
+      insert into "user" (id, name, email, email_verified, created_at, updated_at) values ('u1', 'One', 'one@example.com', false, now(), now());
+      insert into timer_session (user_id, id, event_id, parent_id, name, goal, status, created_at, updated_at) values
+        ('u1', 'main-333', '333', null, 'Main', null, 'active', 1, 1),
+        ('u1', 'b1', '333', 'main-333', 'ao100', 100, 'merged', 2, 3);
+      insert into solve (user_id, id, event_id, session_id, time_ms, penalty, scramble, comment, started_at, source, entry, timing, created_at, updated_at) values
+        ('u1', 'a', '333', 'main-333', 9000, 'none', '', '', 1, 'home', 'import', 'imported', 1, 1);
+    `);
+
+    await migrate(db, { migrationsFolder: folder });
+
+    const sessions = await client.query<{ id: string; kind: string }>(`select id, kind from timer_session order by id`);
+    expect(sessions.rows).toEqual([{ id: "b1", kind: "temporary" }, { id: "main-333", kind: "temporary" }]);
+    const solves = await client.query<{ imported_from: string | null }>(`select imported_from from solve`);
+    expect(solves.rows).toEqual([{ imported_from: null }]);
+
+    await client.exec(`insert into timer_session (user_id, id, event_id, parent_id, name, status, kind, created_at, updated_at) values ('u1', 'n1', '333', 'main-333', 'stone', 'active', 'named', 4, 4)`);
+    await expect(client.exec(`insert into timer_session (user_id, id, event_id, parent_id, name, status, kind, created_at, updated_at) values ('u1', 'n2', '333', 'main-333', 'x', 'active', null, 4, 4)`)).rejects.toThrow();
+  }, 60_000);
+});

@@ -27,6 +27,8 @@ const sessionRecord = z.object({
   name: z.string().max(200),
   goal: z.number().int().positive().nullable(),
   status: z.enum(["active", "merged", "discarded"]),
+  // Older versions of the timer don't send it: the stored kind stays (see withStoredKinds).
+  kind: z.enum(["temporary", "named"]).optional(),
   createdAt: ms,
   updatedAt: ms,
   mergedAt: nullableMs,
@@ -67,6 +69,8 @@ const solveRecord = z.object({
   // Any short lowercase name, so a method a newer timer adds (new hardware) still syncs.
   // Older versions don't send it: it stays as stored (see KEPT_WHEN_NOT_SENT).
   timing: z.string().regex(/^[a-z][a-z0-9-]{0,39}$/).nullable().optional(),
+  // The same for the app an imported solve came from.
+  importedFrom: z.string().regex(/^[a-z][a-z0-9-]{0,39}$/).nullable().optional(),
   createdAt: ms,
   updatedAt: ms,
   deletedAt: nullableMs,
@@ -110,7 +114,7 @@ export type TimerSyncResponse = SyncResponse<TimerSession, Solve, SotdMark>;
  * timer doesn't send them, so an edit from it keeps the stored value instead
  * of clearing it.
  */
-const KEPT_WHEN_NOT_SENT = new Set(["timing"]);
+const KEPT_WHEN_NOT_SENT = new Set(["timing", "importedFrom"]);
 
 /** `SET col = excluded.col` for every column but the key, plus a new change cursor. */
 export function updateFromExcluded(table: PgTable, keys: string[]): Record<string, SQL> {
@@ -141,6 +145,24 @@ async function upsertNewer(tx: TimerDb, table: typeof timerSession | typeof solv
         setWhere: sql`excluded."updated_at" > ${table.updatedAt}`,
       });
   }
+}
+
+type IncomingSession = SyncRequestBody["changes"]["sessions"][number];
+
+/**
+ * Sessions from an older version of the timer carry no kind: they keep the
+ * stored one, or are temporary when new (as every session was then). The
+ * column has a default, so leaving it out of the upsert wouldn't keep it.
+ */
+async function withStoredKinds(tx: TimerDb, userId: string, sessions: IncomingSession[]): Promise<TimerSession[]> {
+  const missing = sessions.filter((s) => s.kind === undefined).map((s) => s.id);
+  const kinds = new Map<string, TimerSession["kind"]>();
+  for (let i = 0; i < missing.length; i += 500) {
+    const rows = await tx.select({ id: timerSession.id, kind: timerSession.kind }).from(timerSession)
+      .where(and(eq(timerSession.userId, userId), inArray(timerSession.id, missing.slice(i, i + 500))));
+    for (const row of rows) kinds.set(row.id, row.kind);
+  }
+  return sessions.map((s) => ({ ...s, kind: s.kind ?? kinds.get(s.id) ?? "temporary" }));
 }
 
 type IncomingMark = SyncRequestBody["changes"]["sotd"][number];
@@ -189,7 +211,8 @@ export async function syncForUser(
     await tx.execute(sql`select 1 from "user" where id = ${userId} for update`);
 
     const { sessions, solves, sotd } = request.changes;
-    await upsertNewer(tx, timerSession, [timerSession.userId, timerSession.id], ["userId", "id"], sessions.map((r) => ({ ...r, userId })));
+    const withKinds = await withStoredKinds(tx, userId, sessions);
+    await upsertNewer(tx, timerSession, [timerSession.userId, timerSession.id], ["userId", "id"], withKinds.map((r) => ({ ...r, userId })));
     await upsertNewer(tx, solve, [solve.userId, solve.id], ["userId", "id"], solves.map((r) => ({ ...r, userId })));
     const marks = await withServerEvents(tx, userId, sotd);
     await upsertNewer(tx, sotdMark, [sotdMark.userId, sotdMark.eventId, sotdMark.date], ["userId", "eventId", "date"], marks.map((r) => ({ ...r, userId })));

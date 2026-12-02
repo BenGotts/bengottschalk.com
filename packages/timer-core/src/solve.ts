@@ -53,7 +53,7 @@ export const competitionSolveId = (competitionId: string, eventId: string, round
  * - typed: typed in (also Fewest Moves results)
  * - stackmat: a Stackmat timer plugged in (to come)
  * - bluetooth: a Bluetooth timer or smart cube (to come)
- * - imported: brought in from csTimer
+ * - imported: brought in from another timer (which one: `importedFrom`)
  * - competition: an official or WCA Live attempt (timed by the judges)
  */
 export type TimingMethod = "keyboard" | "touch" | "phone-pads" | "typed" | "stackmat" | "bluetooth" | "imported" | "competition";
@@ -65,9 +65,20 @@ export const TIMING_LABELS: Record<TimingMethod | "unknown", string> = {
   typed: "Typed",
   stackmat: "Stackmat",
   bluetooth: "Bluetooth",
-  imported: "Imported from csTimer",
+  imported: "Imported",
   competition: "Competition (judged)",
   unknown: "Not recorded",
+};
+
+/**
+ * The timers solves can be imported from. A new one gets a value here; the
+ * server accepts any short lowercase name, like `timing`.
+ */
+export type ImportSource = "cstimer" | "twisty";
+
+export const IMPORT_SOURCE_NAMES: Record<ImportSource, string> = {
+  cstimer: "csTimer",
+  twisty: "Twisty Timer",
 };
 
 /**
@@ -82,6 +93,17 @@ export function timingOf(solve: Pick<Solve, "timing" | "entry" | "source">): Tim
   if (solve.entry === "import") return "imported";
   if (solve.entry === "stackmat") return "stackmat";
   return "unknown";
+}
+
+/**
+ * How a solve was timed, in words. Solves imported before the app they came
+ * from was recorded are all from csTimer (the only import then).
+ */
+export function timingLabel(solve: Pick<Solve, "timing" | "entry" | "source" | "importedFrom">): string {
+  const method = timingOf(solve);
+  if (method !== "imported") return TIMING_LABELS[method];
+  const from = solve.importedFrom ?? "cstimer";
+  return `Imported from ${(IMPORT_SOURCE_NAMES as Record<string, string>)[from] ?? from}`;
 }
 
 /**
@@ -134,6 +156,8 @@ export interface Solve {
   entry: "timer" | "typed" | "stackmat" | "import";
   /** How the time was taken. Missing on solves saved before it was recorded: use `timingOf`. */
   timing?: TimingMethod | null;
+  /** The app an imported solve came from. Missing on other solves, and on ones imported before it was recorded (see `timingLabel`). */
+  importedFrom?: ImportSource | null;
   createdAt: number;
   updatedAt: number;
   /** Deleted solves are kept (marked) so the deletion reaches other devices. */

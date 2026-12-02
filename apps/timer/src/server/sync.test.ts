@@ -47,17 +47,17 @@ async function signIn(email: string): Promise<Headers> {
 const solve = (id: string, updatedAt: number, overrides: Partial<Solve> = {}): Solve => ({
   id, eventId: "333", sessionId: "main-333", timeMs: 10_000, penalty: "none", scramble: "R U", comment: "",
   startedAt: updatedAt, endedAt: null, source: "home", competition: null, memoMs: null, fmc: null, multi: null,
-  entry: "timer", timing: "keyboard", createdAt: updatedAt, updatedAt, deletedAt: null, ...overrides,
+  entry: "timer", timing: "keyboard", importedFrom: null, createdAt: updatedAt, updatedAt, deletedAt: null, ...overrides,
 });
 
-/** A solve as an older version of the timer sends it: no `timing`. */
+/** A solve as an older version of the timer sends it: no `timing` or `importedFrom`. */
 const olderSolve = (id: string, updatedAt: number, overrides: Partial<Solve> = {}): Solve => {
-  const { timing: _timing, ...rest } = solve(id, updatedAt, overrides);
+  const { timing: _timing, importedFrom: _importedFrom, ...rest } = solve(id, updatedAt, overrides);
   return rest;
 };
 
 const main: TimerSession = {
-  id: "main-333", eventId: "333", parentId: null, name: "Main", goal: null, status: "active",
+  id: "main-333", eventId: "333", parentId: null, name: "Main", goal: null, status: "active", kind: "temporary",
   createdAt: 1, updatedAt: 1, mergedAt: null, deletedAt: null,
 };
 
@@ -160,6 +160,32 @@ describe("POST /api/sync", () => {
     const withTiming = (id: string, timing: string) => JSON.stringify({ cursor: start, changes: { ...empty, solves: [{ ...solve(id, 800), timing }] } });
     expect((await sync(alice, withTiming("t3", "smart-cube-v2"))).status).toBe(200);
     expect((await sync(alice, withTiming("t4", "<script>"))).status).toBe(400);
+  });
+
+  it("keeps a session's kind, also when an older timer (which doesn't send one) edits it", async () => {
+    const heidi = await signIn("heidi@example.com");
+    const stone: TimerSession = { ...main, id: "n1", parentId: "main-333", name: "stone", kind: "named" };
+    const first = await sync(heidi, { cursor: 0, changes: { ...empty, sessions: [main, stone] } });
+    expect(first.data.changes.sessions.find((s) => s.id === "n1")?.kind).toBe("named");
+    const { kind: _kind, ...older } = { ...stone, name: "stone cube", updatedAt: 5 };
+    const legacy = { ...older, id: "t1", name: "ao5" };
+    const raw = JSON.stringify({ cursor: first.data.cursor, changes: { ...empty, sessions: [older, legacy] } });
+    const edited = await sync(heidi, raw);
+    expect(edited.status).toBe(200);
+    const byId = new Map(edited.data.changes.sessions.map((s) => [s.id, s]));
+    expect(byId.get("n1")).toMatchObject({ name: "stone cube", kind: "named" });
+    // A new session from an older timer is temporary, as every session was then.
+    expect(byId.get("t1")?.kind).toBe("temporary");
+    expect((await sync(heidi, JSON.stringify({ cursor: 0, changes: { ...empty, sessions: [{ ...stone, kind: "pinned" }] } }))).status).toBe(400);
+  });
+
+  it("keeps the app an imported solve came from when an older timer edits it", async () => {
+    const ivan = await signIn("ivan@example.com");
+    const imported = solve("i1", 100, { entry: "import", timing: "imported", importedFrom: "twisty" });
+    const first = await sync(ivan, { cursor: 0, changes: { ...empty, solves: [imported] } });
+    expect(first.data.changes.solves[0]).toEqual(imported);
+    const edited = await sync(ivan, { cursor: first.data.cursor, changes: { ...empty, solves: [olderSolve("i1", 200, { entry: "import", comment: "nice" })] } });
+    expect(edited.data.changes.solves[0]).toMatchObject({ comment: "nice", timing: "imported", importedFrom: "twisty" });
   });
 
   it("keeps a Solve of the Day for each event on the same day", async () => {

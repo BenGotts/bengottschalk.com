@@ -5,7 +5,7 @@ import { FaRegCopy, FaRegStar, FaStar, FaTrash, FaTrophy } from "react-icons/fa6
 import { formatRoundAverage, ordinal, roundName } from "@bengottschalk/timer-core/competition";
 import { timerEvent } from "@bengottschalk/timer-core/events";
 import { FMC_TIME_LIMIT_MS } from "@bengottschalk/timer-core/fmc";
-import { rawTimeKnown, timingOf, TIMING_LABELS, type CompetitionAttempt, type Penalty, type Solve } from "@bengottschalk/timer-core/solve";
+import { rawTimeKnown, timingLabel, type CompetitionAttempt, type Penalty, type Solve } from "@bengottschalk/timer-core/solve";
 import { loadCompetitionScrambles } from "@/lib/wca/results";
 import { localDate, sotdClipboardText, sotdKey, sotdReplaceQuestion, type SotdDetails } from "@bengottschalk/timer-core/sotd";
 import { formatTime, type Precision } from "@bengottschalk/timer-core/time";
@@ -151,7 +151,7 @@ function SolveDetails({ solve, onClose, precision, sotdByEventDay, sotdEnabled, 
             <dt className="text-muted">Points</dt><dd>{multiPointsText(solve) ?? <span className="text-muted">none: {solve.penalty === "dnf" ? "a DNF" : solve.multi.solved < 2 ? "a DNF (fewer than 2 solved)" : "a DNF (more missed than solved)"}</span>}</dd>
           </>
         )}
-        <dt className="text-muted">Timed with</dt><dd>{TIMING_LABELS[timingOf(solve)]}</dd>
+        <dt className="text-muted">Timed with</dt><dd>{timingLabel(solve)}</dd>
       </dl>
 
       <div>

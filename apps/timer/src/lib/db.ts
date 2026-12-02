@@ -9,7 +9,7 @@
 
 import { Dexie, type EntityTable, type Table, type Transaction } from "dexie";
 import type { Solve, TimingMethod } from "@bengottschalk/timer-core/solve";
-import { createMainSession, deleteBranch, deletingKeepsSolves, mainSessionId, type TimerSession } from "@bengottschalk/timer-core/sessions";
+import { createMainSession, deleteBranch, deletingKeepsSolves, mainSessionId, withSessionKind, type StoredSession, type TimerSession } from "@bengottschalk/timer-core/sessions";
 import { withMarkEvents, type DatedSotdMark, type SotdMark } from "@bengottschalk/timer-core/sotd";
 import { uuidv7 } from "@bengottschalk/timer-core/id";
 
@@ -82,9 +82,20 @@ export function onLocalChange(listener: (() => void) | null): void {
   localChangeListener = listener;
 }
 
+let notifyQueued = false;
 const notifyLocalChange = () => {
-  if (localChangeListener) setTimeout(localChangeListener, 0);
+  // Once per task, however many records it wrote (an import writes thousands at a time).
+  if (!localChangeListener || notifyQueued) return;
+  notifyQueued = true;
+  setTimeout(() => {
+    notifyQueued = false;
+    localChangeListener?.();
+  }, 0);
 };
+
+// Sessions saved before sessions had a kind are temporary. They're read that
+// way rather than rewritten, and sync with the kind once next edited.
+db.sessions.hook("reading", (session: TimerSession) => withSessionKind(session));
 
 for (const table of [db.solves, db.sessions, db.sotdMarks] as Table<SyncFlag>[]) {
   table.hook("creating", (_key, record, tx) => {
@@ -226,14 +237,15 @@ const newer = <T extends { updatedAt: number }>(incoming: T, existing: T | undef
 export async function importBackup(text: string): Promise<{ solves: number; sessions: number }> {
   // A file this app wrote (checked by `app` below); its records are trusted as written.
   // oxlint-disable-next-line typescript/no-unsafe-type-assertion
-  const data = JSON.parse(text) as { app?: string; solves?: Solve[]; sessions?: TimerSession[]; sotd?: DatedSotdMark[] };
+  const data = JSON.parse(text) as { app?: string; solves?: Solve[]; sessions?: StoredSession[]; sotd?: DatedSotdMark[] };
   if (data.app !== "cube-timer" || !Array.isArray(data.solves) || !Array.isArray(data.sessions)) {
     throw new Error("That file isn't a backup from this timer.");
   }
   let solves = 0;
   let sessions = 0;
   await db.transaction("rw", db.solves, db.sessions, db.sotdMarks, async () => {
-    for (const session of data.sessions!) {
+    // Backups from before named sessions have sessions without a kind: temporary ones.
+    for (const session of data.sessions!.map(withSessionKind)) {
       if (newer(session, await db.sessions.get(session.id))) {
         await db.sessions.put(session);
         sessions++;

@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { compareMultiBlind, countFmcMoves, multiBlindPoints, rawTimeKnown, solveValue, timingOf, type Solve } from "./solve";
+import { compareMultiBlind, countFmcMoves, multiBlindPoints, rawTimeKnown, solveValue, timingLabel, timingOf, type Solve } from "./solve";
 
 describe("timing method", () => {
   it("uses the recorded method, and works one out for solves saved before it was recorded", () => {
@@ -9,6 +9,13 @@ describe("timing method", () => {
     expect(timingOf({ entry: "import", source: "home" })).toBe("imported");
     expect(timingOf({ entry: "import", source: "competition" })).toBe("competition");
     expect(timingOf({ entry: "stackmat", source: "home" })).toBe("stackmat");
+  });
+
+  it("says which app an imported solve came from (csTimer, for imports from before that was recorded)", () => {
+    expect(timingLabel({ timing: "imported", entry: "import", source: "home", importedFrom: "twisty" })).toBe("Imported from Twisty Timer");
+    expect(timingLabel({ timing: "imported", entry: "import", source: "home", importedFrom: "cstimer" })).toBe("Imported from csTimer");
+    expect(timingLabel({ timing: "imported", entry: "import", source: "home" })).toBe("Imported from csTimer");
+    expect(timingLabel({ timing: "touch", entry: "timer", source: "home" })).toBe("Touch screen");
   });
 
   it("knows when a solve's own time is unknown (WCA DNFs record none)", () => {
