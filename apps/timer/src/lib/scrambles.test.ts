@@ -1,5 +1,5 @@
 import { describe, expect, it, vi } from "vitest";
-import { invertScramble, solvesScramble, wcaOrientationSuffix } from "./scrambles";
+import { generateScramble, invertScramble, solvesScramble, wcaClockOrder, wcaOrientationSuffix } from "./scrambles";
 
 // The page loads cubing.js from public/vendor; tests use the npm package it's bundled from.
 vi.mock("./cubing", () => ({
@@ -17,6 +17,22 @@ describe("wcaOrientationSuffix", () => {
   it("leaves scrambles without one alone", () => {
     expect(wcaOrientationSuffix("R U F2 Rw")).toBe("R U F2 Rw");
     expect(wcaOrientationSuffix("D R U F2")).toBe("D R U F2");
+  });
+});
+
+describe("wcaClockOrder", () => {
+  it("puts the front moves in TNoodle's order", () => {
+    expect(wcaClockOrder("U4+ R4- D6+ L4- ALL6+ UR2- DR0+ DL2+ UL5- y2 U1- R6+ D3+ L2+ ALL1-")).toBe(
+      "UR2- DR0+ DL2+ UL5- U4+ R4- D6+ L4- ALL6+ y2 U1- R6+ D3+ L2+ ALL1-",
+    );
+  });
+  it("leaves anything else alone", () => {
+    expect(wcaClockOrder("U4+ R4- FOO y2 U1-")).toBe("U4+ R4- FOO y2 U1-");
+    expect(wcaClockOrder("R U F2")).toBe("R U F2");
+  });
+  it("is what generated clock scrambles look like", async () => {
+    const scramble = await generateScramble("clock");
+    expect(scramble).toMatch(/^UR\d[+-] DR\d[+-] DL\d[+-] UL\d[+-] U\d[+-] R\d[+-] D\d[+-] L\d[+-] ALL\d[+-] y2 U\d[+-] R\d[+-] D\d[+-] L\d[+-] ALL\d[+-]$/);
   });
 });
 

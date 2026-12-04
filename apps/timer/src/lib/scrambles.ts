@@ -15,12 +15,32 @@ export function wcaOrientationSuffix(scramble: string): string {
   return scramble.replace(/\bDw(2|')?$/, "Uw$1");
 }
 
+const CLOCK_FRONT_ORDER = ["UR", "DR", "DL", "UL", "U", "R", "D", "L", "ALL"];
+
+/**
+ * cubing.js writes the front of a clock scramble as `U R D L ALL UR DR DL UL`;
+ * TNoodle (the WCA's scrambler) writes `UR DR DL UL U R D L ALL`. Clock moves
+ * only add to dial positions, so they commute and reordering them gives the
+ * same scramble. Anything that doesn't read as the expected moves is left alone.
+ */
+export function wcaClockOrder(scramble: string): string {
+  const [front, ...rest] = scramble.trim().split(/\s+y2\s+/);
+  if (rest.length !== 1) return scramble;
+  const moves = front.split(/\s+/).map((move) => ({ move, pin: /^([A-Z]+)\d[+-]$/.exec(move)?.[1] ?? "" }));
+  const index = (pin: string) => CLOCK_FRONT_ORDER.indexOf(pin);
+  if (moves.some(({ pin }) => index(pin) < 0)) return scramble;
+  const ordered = [...moves].sort((a, b) => index(a.pin) - index(b.pin)).map(({ move }) => move);
+  return `${ordered.join(" ")} y2 ${rest[0]}`;
+}
+
 /** One scramble for an event. Multi-Blind and the other blindfolded 3×3 events use 3BLD scrambles. */
 export async function generateScramble(eventId: string): Promise<string> {
   const { randomScrambleForEvent } = await loadScramble();
   const id = eventId === "333mbf" ? "333bf" : timerEvent(eventId).scrambleId;
   const alg = await randomScrambleForEvent(id);
-  return id === "333bf" ? wcaOrientationSuffix(alg.toString()) : alg.toString();
+  if (id === "333bf") return wcaOrientationSuffix(alg.toString());
+  if (id === "clock") return wcaClockOrder(alg.toString());
+  return alg.toString();
 }
 
 /** Multi-Blind: one scramble per cube. */
