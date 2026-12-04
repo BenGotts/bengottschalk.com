@@ -15,7 +15,8 @@ import { confirmSolveDeletion } from "@/lib/confirm";
 import { useCarriedMemo, updateFiltered, updateMapped, type Mapped } from "@/lib/carry";
 import { useEventSolves } from "@/lib/useEventSolves";
 import { addSolve, db, deleteSolve, ensureMainSession, getMeta, setMeta, setSotd, updateSolve } from "@/lib/db";
-import { colorsForEvent, DEFAULT_STORED, migrateSettings, screenAverageSpecs, settingsForEvent, type StoredSettings } from "@/lib/settings";
+import { colorsForEvent, DEFAULT_STORED, migrateSettings, screenAverageSpecs, setGlobal, settingsForEvent, type StoredSettings } from "@/lib/settings";
+import { sevenSimulPictureAlg, sevenSimulScramble, sevenSimulSteps } from "@/lib/clockSimul";
 import { generateMultiBlindScrambles } from "@/lib/scrambles";
 import { formatSolve } from "@/lib/format";
 import { megaminxLines } from "@/lib/scrambleLines";
@@ -42,6 +43,7 @@ import ScrambleImage from "./ScrambleImage";
 import ClippedScramble from "./ClippedScramble";
 import ScreenStats from "./ScreenStats";
 import SessionsDialog from "./SessionsDialog";
+import SevenSimulDialog from "./SevenSimulDialog";
 import { SessionSummaryDialog } from "./SessionSummary";
 import { EndSessionDialog, StartSessionDialog } from "./TemporarySession";
 import SettingsDialog, { SettingsPanel } from "./SettingsDialog";
@@ -53,7 +55,7 @@ import StatsPanel from "./StatsPanel";
 import TimeDisplay from "./TimeDisplay";
 import TypingEntry from "./TypingEntry";
 
-type Dialog = "sessions" | "settings" | "import" | "start-temporary" | "summary" | "scramble" | "custom-scramble" | "phone" | null;
+type Dialog = "sessions" | "settings" | "import" | "start-temporary" | "summary" | "scramble" | "custom-scramble" | "seven-simul" | "phone" | null;
 /** Which screen a phone shows (wide screens show the timer and the side panel together, and settings in a dialog). */
 type MobileView = "timer" | "solves" | "stats" | "sotd" | "settings";
 
@@ -397,11 +399,23 @@ export default function TimerApp({ authEnabled }: { authEnabled: boolean }) {
     setDialog(null);
   }, [setCustomScramble]);
   const scheme = useMemo(() => colorsFor(activeEventId), [colorsFor, activeEventId]);
+  // Clock can be shown as 7-simul in the solver's pin order. The WCA scramble (the same position) is still what's
+  // saved and sent to a phone; the picture shows the side facing the solver when their 7-simul scramble is done.
+  const sevenSimul = event.id === "clock" && settings.clockSevenSimul;
+  const shownScramble = useMemo(
+    () => (scramble.scramble && sevenSimul ? sevenSimulScramble(scramble.scramble, settings.clockPinOrder) ?? scramble.scramble : scramble.scramble),
+    [scramble.scramble, sevenSimul, settings.clockPinOrder],
+  );
+  const pictureScramble = scramble.scramble && sevenSimul ? sevenSimulPictureAlg(scramble.scramble, settings.clockPinOrder) : scramble.scramble;
+  const setSevenSimul = useCallback((on: boolean, pinOrder: string) => {
+    setSettings(setGlobal(setGlobal(storedSettings, "clockSevenSimul", on), "clockPinOrder", pinOrder));
+    setDialog(null);
+  }, [setSettings, storedSettings]);
 
   if (eventId === null) return <div className="min-h-dvh" />;
 
   const scrambleImage = settings.showScrambleImage && event.puzzleId && scramble.scramble && event.kind !== "multi-blind" && event.kind !== "fewest-moves" ? (
-    <ScrambleImage puzzleId={event.puzzleId} scramble={scramble.scramble} scheme={settings.scheme} />
+    <ScrambleImage puzzleId={event.puzzleId} scramble={pictureScramble ?? scramble.scramble} scheme={settings.scheme} />
   ) : null;
   /** The scramble picture as a button that opens it large. */
   const enlargeButton = (size: string) => (
@@ -509,14 +523,17 @@ export default function TimerApp({ authEnabled }: { authEnabled: boolean }) {
                 {/* The buttons sit above the scramble, so they stay put whatever its length. */}
                 <div className="mb-1 flex shrink-0 items-center justify-center gap-1">
                   <button type="button" className="btn btn-ghost btn-sm btn-square" onClick={scramble.previous} disabled={!scramble.canGoBack} aria-label="Previous scramble" title="Previous scramble"><FaArrowLeft aria-hidden /></button>
-                  <button type="button" className="btn btn-ghost btn-sm btn-square" onClick={() => scramble.scramble && void navigator.clipboard.writeText(scramble.scramble)} aria-label="Copy scramble" title="Copy scramble"><FaRegCopy aria-hidden /></button>
+                  <button type="button" className="btn btn-ghost btn-sm btn-square" onClick={() => shownScramble && void navigator.clipboard.writeText(shownScramble)} aria-label="Copy scramble" title="Copy scramble"><FaRegCopy aria-hidden /></button>
                   <button type="button" className="btn btn-ghost btn-sm btn-square" onClick={() => setDialog("custom-scramble")} aria-label="Enter a scramble" title="Enter a scramble"><FaPen aria-hidden /></button>
                   <button type="button" className="btn btn-ghost btn-sm btn-square" onClick={scramble.next} aria-label="Next scramble" title="Next scramble (N)"><FaArrowRight aria-hidden /></button>
+                  {event.id === "clock" && (
+                    <button type="button" className={`btn btn-sm ${sevenSimul ? "btn-soft btn-primary" : "btn-ghost"}`} onClick={() => setDialog("seven-simul")} aria-label="7-simul scrambles" title="7-simul scrambles">7-simul</button>
+                  )}
                   {scramble.custom && <span className="badge badge-soft badge-sm">Entered</span>}
                 </div>
                 <ClippedScramble onShowAll={() => setDialog("scramble")}>
                   <p className={`scramble-text mx-auto max-w-4xl text-balance ${event.id === "minx" || event.id.startsWith("6") || event.id.startsWith("7") ? "text-sm" : "text-lg sm:text-xl"}`}>
-                    {scramble.error ?? (scramble.scramble ? <ScrambleText scramble={scramble.scramble} eventId={event.id} /> : <span className="text-muted">Making a scramble…</span>)}
+                    {scramble.error ?? (shownScramble ? <ScrambleText scramble={shownScramble} eventId={event.id} /> : <span className="text-muted">Making a scramble…</span>)}
                   </p>
                 </ClippedScramble>
               </>
@@ -706,14 +723,22 @@ export default function TimerApp({ authEnabled }: { authEnabled: boolean }) {
         onClose={closeDialog}
         onUse={applyCustomScramble}
       />
+      <SevenSimulDialog
+        open={dialog === "seven-simul"}
+        enabled={settings.clockSevenSimul}
+        pinOrder={settings.clockPinOrder}
+        scramble={event.id === "clock" ? scramble.scramble : null}
+        onClose={closeDialog}
+        onSave={setSevenSimul}
+      />
       <Modal open={dialog === "scramble"} onClose={() => setDialog(null)} title="Scramble" wide>
         {/* The full scramble, then its picture: opened from a cut-off scramble or from the picture. */}
         {scramble.scramble && event.kind !== "fewest-moves" && (
           <div className="space-y-3">
-            <p className="scramble-text text-center text-sm"><ScrambleText scramble={scramble.scramble} eventId={event.id} /></p>
+            <p className="scramble-text text-center text-sm"><ScrambleText scramble={shownScramble ?? scramble.scramble} eventId={event.id} /></p>
             {scrambleImage && event.puzzleId && (
               <div className="h-[min(60dvh,28rem)] w-full">
-                <ScrambleImage puzzleId={event.puzzleId} scramble={scramble.scramble} scheme={settings.scheme} />
+                <ScrambleImage puzzleId={event.puzzleId} scramble={pictureScramble ?? scramble.scramble} scheme={settings.scheme} />
               </div>
             )}
           </div>
@@ -750,6 +775,12 @@ function ScrambleText({ scramble, eventId }: { scramble: string; eventId: string
         ))}
       </span>
     );
+  }
+  if (eventId === "clock") {
+    // 7-simul: never break inside a step like "dl 3+/2-".
+    const steps = sevenSimulSteps(scramble);
+    // oxlint-disable-next-line react/no-array-index-key
+    return steps ? steps.map((step, i) => <Fragment key={i}>{i > 0 && " "}<span className="whitespace-nowrap">{step}</span></Fragment>) : scramble;
   }
   if (!scramble.includes("(")) return scramble;
   return (scramble.match(/[^/]+\/?|\//g) ?? [scramble]).map((part, i) => (
