@@ -1,0 +1,80 @@
+"use client";
+
+import { memo, useState } from "react";
+import { DEFAULT_PIN_ORDER, parsePinOrder, sevenSimulScramble } from "@/lib/clockSimul";
+import Modal from "./Modal";
+
+/** Clock: write scrambles as 7-simul, in the solver's own pin order. */
+function SevenSimulDialog({ open, enabled, pinOrder, scramble, onClose, onSave }: {
+  open: boolean;
+  enabled: boolean;
+  pinOrder: string;
+  /** The current WCA clock scramble, to preview. */
+  scramble: string | null;
+  onClose: () => void;
+  onSave: (enabled: boolean, pinOrder: string) => void;
+}) {
+  return (
+    <Modal open={open} onClose={onClose} title="7-simul scrambles">
+      {/* Mounted only while open, so each opening starts from what's saved. */}
+      {open && <SevenSimulForm enabled={enabled} pinOrder={pinOrder} scramble={scramble} onSave={onSave} />}
+    </Modal>
+  );
+}
+
+function SevenSimulForm({ enabled, pinOrder, scramble, onSave }: { enabled: boolean; pinOrder: string; scramble: string | null; onSave: (enabled: boolean, pinOrder: string) => void }) {
+  const [on, setOn] = useState(enabled);
+  const [text, setText] = useState(pinOrder);
+  const order = parsePinOrder(text);
+  const preview = order.ok && scramble ? sevenSimulScramble(scramble, text) : null;
+  const canSave = !on || order.ok;
+
+  return (
+    <form
+      className="space-y-3"
+      onSubmit={(e) => {
+        e.preventDefault();
+        if (canSave) onSave(on, order.ok ? order.tokens.map((t) => t.text).join(" ") : pinOrder);
+      }}
+    >
+      <label className="flex items-center gap-3">
+        <input type="checkbox" className="toggle toggle-primary" checked={on} onChange={(e) => setOn(e.target.checked)} />
+        <span>Show clock scrambles as 7-simul</span>
+      </label>
+      <div className="space-y-1">
+        <label htmlFor="pin-order" className="block text-sm text-muted">Your pin order</label>
+        <input
+          id="pin-order"
+          className={`input scramble-text w-full ${order.ok ? "" : "input-error"}`}
+          value={text}
+          onChange={(e) => setText(e.target.value)}
+          placeholder={DEFAULT_PIN_ORDER}
+          spellCheck={false}
+          autoCapitalize="characters"
+        />
+        <p className="min-h-5 text-sm" aria-live="polite">
+          {order.ok ? <span className="text-success">Reaches every position.</span> : <span className="text-error">{order.error}</span>}
+        </p>
+      </div>
+      <p className="text-sm text-muted">
+        Seven pin setups, each named by the pins up as you look at the clock: <code>UR</code>, <code>U</code> (both top pins),{" "}
+        <code>URw</code> (all but DL), <code>/</code> (UR and DL), <code>\</code> (UL and DR), or pins joined like <code>UR+DL</code>.
+        Add <code>y2</code> or <code>x2</code> where you flip the clock. Each setup is written <code>UR(3,-5)</code>: turn a dial
+        next to an up pin 3 hours clockwise and one next to a down pin 5 hours counterclockwise, at the same time.
+      </p>
+      {preview && (
+        <div className="rounded-box bg-base-200 p-3 text-center">
+          <p className="text-xs text-muted">This scramble</p>
+          <p className="scramble-text">{preview}</p>
+        </div>
+      )}
+      <div className="flex justify-end gap-2">
+        <button type="button" className="btn btn-ghost" onClick={() => setText(DEFAULT_PIN_ORDER)}>Default order</button>
+        <button type="submit" className="btn btn-primary" disabled={!canSave}>Save</button>
+      </div>
+    </form>
+  );
+}
+
+// Memoized: the timer screen re-renders on every timer phase change, and this needn't.
+export default memo(SevenSimulDialog);

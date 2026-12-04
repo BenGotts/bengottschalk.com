@@ -1,0 +1,225 @@
+// Clock scrambles written for 7-simul: seven pin setups, each with two dials
+// turned at once (one next to a pin that's up, one next to a pin that's down).
+// Clock moves only add to dial positions, so any random-state scramble can be
+// rewritten as those seven pairs of turns, in whatever order the solver sets
+// their pins. Dials are numbered as cubing.js numbers them: the front's nine
+// row by row as seen from the front (0–8), then the back's nine as seen from
+// the back (9–17).
+
+const PINS = ["UL", "UR", "DR", "DL"] as const;
+type Pin = (typeof PINS)[number];
+/** Each pin's corner, [row, column] seen from the front. */
+const PIN_AT: Record<Pin, [number, number]> = { UL: [0, 0], UR: [0, 2], DR: [2, 2], DL: [2, 0] };
+const pinAt = (row: number, col: number): Pin => PINS.find((p) => PIN_AT[p][0] === row && PIN_AT[p][1] === col)!;
+
+/** Names for sets of pins, besides plain pins joined with `+`. */
+const NAMED: Record<string, Pin[]> = {
+  UR: ["UR"], DR: ["DR"], DL: ["DL"], UL: ["UL"],
+  U: ["UL", "UR"], R: ["UR", "DR"], D: ["DR", "DL"], L: ["UL", "DL"],
+  URW: ["UL", "UR", "DR"], DRW: ["UR", "DR", "DL"], DLW: ["DR", "DL", "UL"], ULW: ["DL", "UL", "UR"],
+  "/": ["UR", "DL"], "\\": ["UL", "DR"],
+};
+
+export const DEFAULT_PIN_ORDER = "U R D L UR DR /";
+
+type Flip = "y2" | "x2" | "z2";
+export type PinOrderToken = { kind: "pins"; text: string; pins: Pin[] } | { kind: "flip"; text: Flip };
+export type PinOrder = { ok: true; tokens: PinOrderToken[] } | { ok: false; error: string };
+
+/** Reads a pin order like "UR DR DL UL U R /" or "UR, UR+DL, y2, …". */
+export function parsePinOrder(text: string): PinOrder {
+  const words = text.trim().split(/[\s,]+/).filter(Boolean);
+  const tokens: PinOrderToken[] = [];
+  for (const word of words) {
+    const lower = word.toLowerCase();
+    if (lower === "y2" || lower === "x2" || lower === "z2") {
+      tokens.push({ kind: "flip", text: lower });
+      continue;
+    }
+    const pins = new Set<Pin>();
+    for (const part of word.split("+")) {
+      const named = NAMED[part.toUpperCase()];
+      if (!named) return { ok: false, error: `"${word}" isn't a pin setup. Use pins like UR, U, URw, / or UR+DL.` };
+      named.forEach((p) => pins.add(p));
+    }
+    if (pins.size === 4) return { ok: false, error: `"${word}" puts every pin up, which only turns one side.` };
+    tokens.push({ kind: "pins", text: word.includes("+") ? word.toUpperCase() : canonicalName(word), pins: PINS.filter((p) => pins.has(p)) });
+  }
+  const setupCount = tokens.filter((t) => t.kind === "pins").length;
+  if (setupCount !== 7) return { ok: false, error: `7-simul uses 7 pin setups; that's ${setupCount}.` };
+  if (!solveMatrix(tokens)) return { ok: false, error: "Those pin setups can't reach every clock position. Try a different set." };
+  return { ok: true, tokens };
+}
+
+const canonicalName = (word: string) => (word.length === 3 && word.toLowerCase().endsWith("w") ? `${word.slice(0, 2).toUpperCase()}w` : word.toUpperCase());
+
+// --- The puzzle as numbers ---
+
+const front = (row: number, col: number) => row * 3 + col;
+/** A front corner's dial as numbered on the back (seen from the back, left and right swap). */
+const back = (row: number, col: number) => 9 + row * 3 + (2 - col);
+/** The dials around a pin: its corner, the two edges next to it and the center. */
+const block = (pin: Pin) => {
+  const [r, c] = PIN_AT[pin];
+  return [[r, c], [r, 1], [1, c], [1, 1]] as const;
+};
+
+/** Turning a front dial next to a pin that's up, one hour clockwise (seen from the front). */
+export function upTurn(up: Pin[]): number[] {
+  const v = Array<number>(18).fill(0);
+  const cells = new Set(up.flatMap((p) => block(p).map(([r, c]) => front(r, c))));
+  cells.forEach((i) => (v[i] = 1));
+  up.forEach((p) => (v[back(...PIN_AT[p])] = -1));
+  return v;
+}
+
+/** Turning a front dial next to a pin that's down, one hour clockwise (seen from the front): it turns the back. */
+export function downTurn(up: Pin[]): number[] {
+  const v = Array<number>(18).fill(0);
+  const down = PINS.filter((p) => !up.includes(p));
+  const cells = new Set(down.flatMap((p) => block(p).map(([r, c]) => back(r, c))));
+  cells.forEach((i) => (v[i] = -1));
+  down.forEach((p) => (v[front(...PIN_AT[p])] = 1));
+  return v;
+}
+
+/** The dial positions after a WCA clock scramble (`UR3+ … y2 U1- …`), or null if it doesn't read. */
+export function clockState(scramble: string): number[] | null {
+  const state = Array<number>(18).fill(0);
+  let flipped = false;
+  const WCA: Record<string, Pin[]> = { ...NAMED, ALL: [...PINS] };
+  for (const move of scramble.trim().split(/\s+/).filter(Boolean)) {
+    if (move === "y2") {
+      flipped = !flipped;
+      continue;
+    }
+    const m = /^([A-Z]+)(\d)([+-])$/.exec(move);
+    const named = m && WCA[m[1]];
+    if (!m || !named) return null;
+    const amount = Number(m[2]) * (m[3] === "+" ? 1 : -1);
+    // From the back, left and right swap, "up" pins point at the back, and clockwise turns the other way.
+    const effect = flipped
+      ? downTurn(PINS.filter((p) => !named.map(mirrorCols).includes(p))).map((x) => -x)
+      : upTurn(named);
+    effect.forEach((x, i) => (state[i] = mod12(state[i] + x * amount)));
+  }
+  return state;
+}
+
+const mirrorCols = (p: Pin): Pin => pinAt(PIN_AT[p][0], 2 - PIN_AT[p][1]);
+const mirrorRows = (p: Pin): Pin => pinAt(2 - PIN_AT[p][0], PIN_AT[p][1]);
+const samePin = (p: Pin) => p;
+const mod12 = (x: number) => ((x % 12) + 12) % 12;
+
+// --- Solving for the seven pairs of turns ---
+
+/** The dials that are free to set: all of the front, and the back's edges and center (its corners follow the front's). */
+const FREE = [0, 1, 2, 3, 4, 5, 6, 7, 8, 10, 12, 13, 14, 16];
+
+interface Setup {
+  /** Pins up, from the front. */
+  up: Pin[];
+  /** Whether the solver is looking at the back. */
+  flipped: boolean;
+}
+
+/** Each pin setup as the front sees it. */
+function setups(tokens: PinOrderToken[]): Setup[] {
+  let map: (p: Pin) => Pin = samePin;
+  let flipped = false;
+  const out: Setup[] = [];
+  for (const token of tokens) {
+    if (token.kind === "flip") {
+      const before = map;
+      if (token.text === "y2") map = (p) => before(mirrorCols(p));
+      else if (token.text === "x2") map = (p) => before(mirrorRows(p));
+      else map = (p) => before(mirrorRows(mirrorCols(p)));
+      if (token.text !== "z2") flipped = !flipped;
+      continue;
+    }
+    const seen = token.pins.map(map);
+    out.push({ up: flipped ? PINS.filter((p) => !seen.includes(p)) : seen, flipped });
+  }
+  return out;
+}
+
+/** The 14×14 inverse (mod 12) taking the free dials to the turns, or null if there isn't one. */
+function solveMatrix(tokens: PinOrderToken[]): number[][] | null {
+  const columns = setups(tokens).flatMap(({ up }) => [upTurn(up), downTurn(up)]);
+  const matrix = FREE.map((row) => columns.map((col) => mod12(col[row])));
+  const by3 = invertMod(matrix, 3);
+  const by4 = invertMod(matrix, 4);
+  if (!by3 || !by4) return null;
+  // Chinese remainder: x ≡ a (mod 3), x ≡ b (mod 4) → x = 4a + 9b (mod 12).
+  return by3.map((row, i) => row.map((a, j) => mod12(4 * a + 9 * by4[i][j])));
+}
+
+/** Gauss–Jordan inverse mod 3 or 4 (a pivot must be a unit: nonzero mod 3, odd mod 4). */
+function invertMod(matrix: number[][], m: number): number[][] | null {
+  const n = matrix.length;
+  const a = matrix.map((row, i) => [...row.map((x) => x % m), ...row.map((_, j) => (i === j ? 1 : 0))]);
+  const inverse = (x: number) => [1, 2, 3].find((y) => (x * y) % m === 1);
+  for (let col = 0; col < n; col++) {
+    const pivot = a.findIndex((row, r) => r >= col && inverse(row[col]) !== undefined);
+    if (pivot < 0) return null;
+    [a[col], a[pivot]] = [a[pivot], a[col]];
+    const inv = inverse(a[col][col])!;
+    a[col] = a[col].map((x) => (x * inv) % m);
+    for (let r = 0; r < n; r++) {
+      if (r === col || a[r][col] === 0) continue;
+      const f = a[r][col];
+      a[r] = a[r].map((x, k) => (((x - f * a[col][k]) % m) + m) % m);
+    }
+  }
+  return a.map((row) => row.slice(n));
+}
+
+/** An amount of hours as -5 to +6. */
+const signed = (x: number) => {
+  const h = mod12(x);
+  return h > 6 ? h - 12 : h;
+};
+
+/**
+ * A WCA clock scramble rewritten as 7-simul in the given pin order: each setup
+ * as `UR(3,-5)`, the first number for a dial next to an up pin, the second for
+ * one next to a down pin, both clockwise as the solver sees it. Flips stay
+ * where they were in the pin order. Null if the scramble or the order doesn't read.
+ */
+export function sevenSimulScramble(scramble: string, pinOrder: string): string | null {
+  const order = parsePinOrder(pinOrder);
+  const state = clockState(scramble);
+  if (!order.ok || !state) return null;
+  const inverse = solveMatrix(order.tokens)!;
+  const values = FREE.map((i) => state[i]);
+  const turns = inverse.map((row) => mod12(row.reduce((sum, x, j) => sum + x * values[j], 0)));
+  const all = setups(order.tokens);
+  let i = 0;
+  return order.tokens
+    .map((token) => {
+      if (token.kind === "flip") return token.text;
+      const { flipped } = all[i];
+      const [up, down] = [turns[2 * i], turns[2 * i + 1]];
+      i++;
+      // Looking at the back, the pins up toward the solver are down from the front, and clockwise is reversed.
+      const [near, far] = flipped ? [-down, -up] : [up, down];
+      return `${token.text}(${signed(near)},${signed(far)})`;
+    })
+    .join(" ");
+}
+
+/** The dial positions after a 7-simul scramble as `sevenSimulScramble` writes it, or null if it doesn't read. */
+export function sevenSimulState(simul: string): number[] | null {
+  const moves = simul.trim().split(/\s+/).map((move) => /^(.+)\((-?\d+),(-?\d+)\)$/.exec(move));
+  const order = parsePinOrder(moves.map((m, i) => (m ? m[1] : simul.trim().split(/\s+/)[i])).join(" "));
+  if (!order.ok) return null;
+  const amounts = moves.flatMap((m) => (m ? [[Number(m[2]), Number(m[3])]] : []));
+  const state = Array<number>(18).fill(0);
+  setups(order.tokens).forEach(({ up, flipped }, i) => {
+    const [near, far] = amounts[i];
+    const [upAmount, downAmount] = flipped ? [-far, -near] : [near, far];
+    upTurn(up).forEach((x, d) => (state[d] = mod12(state[d] + x * upAmount)));
+    downTurn(up).forEach((x, d) => (state[d] = mod12(state[d] + x * downAmount)));
+  });
+  return state;
+}

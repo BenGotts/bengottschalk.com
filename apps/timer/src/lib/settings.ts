@@ -5,6 +5,7 @@
 import type { Precision } from "@bengottschalk/timer-core/time";
 import { timerEvent, type EventFormat } from "@bengottschalk/timer-core/events";
 import { averageLabel, parseAverageLabel, uniqueSpecs, type AverageSpec } from "@bengottschalk/timer-core/stats";
+import { DEFAULT_PIN_ORDER } from "./clockSimul";
 import { colorFamilyFor, type ColorScheme } from "./colorSchemes";
 
 export interface Settings {
@@ -31,6 +32,10 @@ export interface Settings {
    * format (see `DEFAULT_SCREEN_AVERAGES`).
    */
   screenAverages: string[] | null;
+  /** Clock: show scrambles as 7-simul in `clockPinOrder` instead of WCA notation (the WCA scramble is still what's saved). */
+  clockSevenSimul: boolean;
+  /** Clock: the solver's 7-simul pin setups, in order (see lib/clockSimul.ts). */
+  clockPinOrder: string;
 }
 
 /** The averages the timer screen shows by default, by event format. Single-result events (Multi-Blind) have none. */
@@ -72,6 +77,8 @@ export const DEFAULT_SETTINGS: Settings = {
   showScrambleImage: true,
   colors: {},
   screenAverages: null,
+  clockSevenSimul: false,
+  clockPinOrder: DEFAULT_PIN_ORDER,
 };
 
 /** Settings an event can set for itself; the rest apply to every event. */
