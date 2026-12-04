@@ -16,7 +16,7 @@ import { useCarriedMemo, updateFiltered, updateMapped, type Mapped } from "@/lib
 import { useEventSolves } from "@/lib/useEventSolves";
 import { addSolve, db, deleteSolve, ensureMainSession, getMeta, setMeta, setSotd, updateSolve } from "@/lib/db";
 import { colorsForEvent, DEFAULT_STORED, migrateSettings, screenAverageSpecs, setGlobal, settingsForEvent, type StoredSettings } from "@/lib/settings";
-import { sevenSimulScramble, sevenSimulSteps } from "@/lib/clockSimul";
+import { sevenSimulPictureAlg, sevenSimulScramble, sevenSimulSteps } from "@/lib/clockSimul";
 import { generateMultiBlindScrambles } from "@/lib/scrambles";
 import { formatSolve } from "@/lib/format";
 import { megaminxLines } from "@/lib/scrambleLines";
@@ -399,13 +399,14 @@ export default function TimerApp({ authEnabled }: { authEnabled: boolean }) {
     setDialog(null);
   }, [setCustomScramble]);
   const scheme = useMemo(() => colorsFor(activeEventId), [colorsFor, activeEventId]);
-  // Clock can be shown as 7-simul in the solver's pin order. Only the text changes: the WCA scramble (the same
-  // position) is what's saved, pictured and sent to a phone.
+  // Clock can be shown as 7-simul in the solver's pin order. The WCA scramble (the same position) is still what's
+  // saved and sent to a phone; the picture shows the side facing the solver when their 7-simul scramble is done.
   const sevenSimul = event.id === "clock" && settings.clockSevenSimul;
   const shownScramble = useMemo(
     () => (scramble.scramble && sevenSimul ? sevenSimulScramble(scramble.scramble, settings.clockPinOrder) ?? scramble.scramble : scramble.scramble),
     [scramble.scramble, sevenSimul, settings.clockPinOrder],
   );
+  const pictureScramble = scramble.scramble && sevenSimul ? sevenSimulPictureAlg(scramble.scramble, settings.clockPinOrder) : scramble.scramble;
   const setSevenSimul = useCallback((on: boolean, pinOrder: string) => {
     setSettings(setGlobal(setGlobal(storedSettings, "clockSevenSimul", on), "clockPinOrder", pinOrder));
     setDialog(null);
@@ -414,7 +415,7 @@ export default function TimerApp({ authEnabled }: { authEnabled: boolean }) {
   if (eventId === null) return <div className="min-h-dvh" />;
 
   const scrambleImage = settings.showScrambleImage && event.puzzleId && scramble.scramble && event.kind !== "multi-blind" && event.kind !== "fewest-moves" ? (
-    <ScrambleImage puzzleId={event.puzzleId} scramble={scramble.scramble} scheme={settings.scheme} />
+    <ScrambleImage puzzleId={event.puzzleId} scramble={pictureScramble ?? scramble.scramble} scheme={settings.scheme} />
   ) : null;
   /** The scramble picture as a button that opens it large. */
   const enlargeButton = (size: string) => (
@@ -737,7 +738,7 @@ export default function TimerApp({ authEnabled }: { authEnabled: boolean }) {
             <p className="scramble-text text-center text-sm"><ScrambleText scramble={shownScramble ?? scramble.scramble} eventId={event.id} /></p>
             {scrambleImage && event.puzzleId && (
               <div className="h-[min(60dvh,28rem)] w-full">
-                <ScrambleImage puzzleId={event.puzzleId} scramble={scramble.scramble} scheme={settings.scheme} />
+                <ScrambleImage puzzleId={event.puzzleId} scramble={pictureScramble ?? scramble.scramble} scheme={settings.scheme} />
               </div>
             )}
           </div>

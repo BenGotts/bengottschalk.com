@@ -2,7 +2,7 @@ import { randomScrambleForEvent } from "cubing/scramble";
 import { puzzles } from "cubing/puzzles";
 import { Alg } from "cubing/alg";
 import { describe, expect, it } from "vitest";
-import { clockState, DEFAULT_PIN_ORDER, downTurn, parsePinOrder, leftTurnsUp, PIN_ORDER_PRESETS, sevenSimulScramble, sevenSimulState, sevenSimulSteps, upTurn } from "./clockSimul";
+import { clockState, DEFAULT_PIN_ORDER, downTurn, parsePinOrder, leftTurnsUp, PIN_ORDER_PRESETS, sevenSimulPictureAlg, sevenSimulScramble, sevenSimulState, sevenSimulSteps, upTurn } from "./clockSimul";
 
 type Kpuzzle = Awaited<ReturnType<typeof puzzles.clock.kpuzzle>>;
 
@@ -110,5 +110,24 @@ describe("sevenSimulScramble", () => {
   });
   it("writes turns as the 7-simul solver does", () => {
     expect(sevenSimulScramble(SCRAMBLE, DEFAULT_PIN_ORDER)).toMatch(/^dl (0|[1-6][+-])\/(0|[1-6][+-]) R .+ ur (0|[1-6][+-])\/(0|[1-6][+-])$/);
+  });
+});
+
+describe("sevenSimulPictureAlg", () => {
+  it("turns the clock back to the front for a pin order with no flips", async () => {
+    const alg = sevenSimulPictureAlg(SCRAMBLE, "dl R DR ur L UL \\");
+    expect(alg).toBe(`${SCRAMBLE} y2`);
+    // The picture draws the dials in place: the front's nine first, as the 7-simul scramble leaves them facing you.
+    const kpuzzle = await puzzles.clock.kpuzzle();
+    const { pieces, orientation } = kpuzzle.defaultPattern().applyAlg(new Alg(alg)).patternData.DIALS;
+    expect([...pieces]).toEqual(Array.from({ length: 18 }, (_, i) => i));
+    expect([...orientation]).toEqual(clockState(SCRAMBLE));
+  });
+  it("follows the pin order's flips", () => {
+    expect(sevenSimulPictureAlg(SCRAMBLE, "U R D L y2 ul dl /")).toBe(SCRAMBLE);
+    expect(sevenSimulPictureAlg(SCRAMBLE, "U R D L x2 dr ur /")).toBe(`${SCRAMBLE} z2`);
+  });
+  it("leaves the scramble alone when the pin order doesn't read", () => {
+    expect(sevenSimulPictureAlg(SCRAMBLE, "nonsense")).toBe(SCRAMBLE);
   });
 });

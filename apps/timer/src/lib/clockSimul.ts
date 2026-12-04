@@ -268,3 +268,26 @@ export function sevenSimulState(simul: string): number[] | null {
   });
   return state;
 }
+
+/** Each flip as [left and right swap, top and bottom swap]; doing two flips swaps what either one swapped. */
+const FLIP_SWAPS: Record<Flip, [boolean, boolean]> = { y2: [true, false], x2: [false, true], z2: [true, true] };
+
+/**
+ * The WCA scramble with the turn that leaves the clock facing the way it does
+ * after the 7-simul scramble in this pin order, so its picture shows the side
+ * the solver is looking at when they finish. A WCA scramble ends with the
+ * clock turned over (its y2); a pin order with no flips ends facing the front.
+ */
+export function sevenSimulPictureAlg(scramble: string, pinOrder: string): string {
+  const order = parsePinOrder(pinOrder);
+  if (!order.ok) return scramble;
+  // Start from the WCA scramble's y2, then undo it and do the pin order's flips.
+  let [cols, rows] = FLIP_SWAPS.y2;
+  for (const token of order.tokens) {
+    if (token.kind !== "flip") continue;
+    cols = cols !== FLIP_SWAPS[token.text][0];
+    rows = rows !== FLIP_SWAPS[token.text][1];
+  }
+  const turn = cols && rows ? "z2" : cols ? "y2" : rows ? "x2" : "";
+  return turn ? `${scramble} ${turn}` : scramble;
+}
