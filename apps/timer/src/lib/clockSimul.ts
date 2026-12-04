@@ -12,21 +12,36 @@ type Pin = (typeof PINS)[number];
 const PIN_AT: Record<Pin, [number, number]> = { UL: [0, 0], UR: [0, 2], DR: [2, 2], DL: [2, 0] };
 const pinAt = (row: number, col: number): Pin => PINS.find((p) => PIN_AT[p][0] === row && PIN_AT[p][1] === col)!;
 
-/** Names for sets of pins, besides plain pins joined with `+`. */
+/**
+ * Pin setups as 7-simul solvers name them (the 7-simul solver, JoshM2's and
+ * cafox2003's trainers): a capital corner is that pin alone, a lowercase one
+ * every pin but that one, a side its two pins, `/` UR and DL, `\` UL and DR.
+ * Case matters for corners: `dl` and `DL` are different setups.
+ */
 const NAMED: Record<string, Pin[]> = {
   UR: ["UR"], DR: ["DR"], DL: ["DL"], UL: ["UL"],
+  ur: ["UL", "DR", "DL"], dr: ["UL", "UR", "DL"], dl: ["UL", "UR", "DR"], ul: ["UR", "DR", "DL"],
   U: ["UL", "UR"], R: ["UR", "DR"], D: ["DR", "DL"], L: ["UL", "DL"],
-  URW: ["UL", "UR", "DR"], DRW: ["UR", "DR", "DL"], DLW: ["DR", "DL", "UL"], ULW: ["DL", "UL", "UR"],
   "/": ["UR", "DL"], "\\": ["UL", "DR"],
 };
+/** Other spellings: lowercase sides, and the 7-simul solver's names for the diagonals. */
+const ALIASES: Record<string, string> = { u: "U", r: "R", d: "D", l: "L", FS: "/", fs: "/", BS: "\\", bs: "\\" };
 
-export const DEFAULT_PIN_ORDER = "U R D L UR DR /";
+/** Popular 7-simul pin orders, as the 7-simul solver lists them. */
+export const PIN_ORDER_PRESETS: { name: string; order: string }[] = [
+  { name: "Tommy", order: "dl R DR \\ UL L ur" },
+  { name: "BPaul", order: "dl R DR ur L UL \\" },
+  { name: "Poto", order: "ul R UR dr L DL /" },
+  { name: "MDv2", order: "UR R ul / DL L dr" },
+];
+
+export const DEFAULT_PIN_ORDER = PIN_ORDER_PRESETS[0].order;
 
 type Flip = "y2" | "x2" | "z2";
 export type PinOrderToken = { kind: "pins"; text: string; pins: Pin[] } | { kind: "flip"; text: Flip };
 export type PinOrder = { ok: true; tokens: PinOrderToken[] } | { ok: false; error: string };
 
-/** Reads a pin order like "UR DR DL UL U R /" or "UR, UR+DL, y2, …". */
+/** Reads a pin order like "dl R DR \\ UL L ur" or "UR, UR+DL, y2, …". */
 export function parsePinOrder(text: string): PinOrder {
   const words = text.trim().split(/[\s,]+/).filter(Boolean);
   const tokens: PinOrderToken[] = [];
@@ -37,21 +52,20 @@ export function parsePinOrder(text: string): PinOrder {
       continue;
     }
     const pins = new Set<Pin>();
-    for (const part of word.split("+")) {
-      const named = NAMED[part.toUpperCase()];
-      if (!named) return { ok: false, error: `"${word}" isn't a pin setup. Use pins like UR, U, URw, / or UR+DL.` };
+    const parts = word.split("+").map((part) => ALIASES[part] ?? part);
+    for (const part of parts) {
+      const named = NAMED[part];
+      if (!named) return { ok: false, error: `"${word}" isn't a pin setup. Use setups like UR, dl, U, /, \\ or UR+DL.` };
       named.forEach((p) => pins.add(p));
     }
     if (pins.size === 4) return { ok: false, error: `"${word}" puts every pin up, which only turns one side.` };
-    tokens.push({ kind: "pins", text: word.includes("+") ? word.toUpperCase() : canonicalName(word), pins: PINS.filter((p) => pins.has(p)) });
+    tokens.push({ kind: "pins", text: parts.join("+"), pins: PINS.filter((p) => pins.has(p)) });
   }
   const setupCount = tokens.filter((t) => t.kind === "pins").length;
   if (setupCount !== 7) return { ok: false, error: `7-simul uses 7 pin setups; that's ${setupCount}.` };
   if (!solveMatrix(tokens)) return { ok: false, error: "Those pin setups can't reach every clock position. Try a different set." };
   return { ok: true, tokens };
 }
-
-const canonicalName = (word: string) => (word.length === 3 && word.toLowerCase().endsWith("w") ? `${word.slice(0, 2).toUpperCase()}w` : word.toUpperCase());
 
 // --- The puzzle as numbers ---
 
@@ -174,17 +188,30 @@ function invertMod(matrix: number[][], m: number): number[][] | null {
   return a.map((row) => row.slice(n));
 }
 
-/** An amount of hours as -5 to +6. */
-const signed = (x: number) => {
+/** An amount of hours as the 7-simul solver writes it: `0`, `3+` (clockwise) or `2-`, from 5- to 6+. */
+function formatTurn(x: number): string {
   const h = mod12(x);
-  return h > 6 ? h - 12 : h;
-};
+  if (h === 0) return "0";
+  return h > 6 ? `${12 - h}-` : `${h}+`;
+}
+
+const readTurn = (turn: string) => (turn === "0" ? 0 : Number(turn[0]) * (turn[1] === "+" ? 1 : -1));
+
+/** One 7-simul step (`dl 3+/2-`) or a flip, as `sevenSimulScramble` writes them. */
+const SIMUL_STEP = /(\S+) (0|[1-6][+-])\/(0|[1-6][+-])|\b([xyz]2)\b/g;
+
+/** A 7-simul scramble split into its steps (`dl 3+/2-`, `y2`), for display; null if it isn't one. */
+export function sevenSimulSteps(simul: string): string[] | null {
+  const steps = [...simul.matchAll(SIMUL_STEP)].map((m) => m[0]);
+  return steps.length > 0 && steps.join(" ") === simul.trim() ? steps : null;
+}
 
 /**
- * A WCA clock scramble rewritten as 7-simul in the given pin order: each setup
- * as `UR(3,-5)`, the first number for a dial next to an up pin, the second for
- * one next to a down pin, both clockwise as the solver sees it. Flips stay
- * where they were in the pin order. Null if the scramble or the order doesn't read.
+ * A WCA clock scramble rewritten as 7-simul in the given pin order, written as
+ * the 7-simul solver writes it: each setup as `dl 3+/2-`, the first turn for a
+ * dial next to an up pin, the second for one next to a down pin, both
+ * clockwise (+) as the solver sees it. Flips stay where they were in the pin
+ * order. Null if the scramble or the order doesn't read.
  */
 export function sevenSimulScramble(scramble: string, pinOrder: string): string | null {
   const order = parsePinOrder(pinOrder);
@@ -203,17 +230,18 @@ export function sevenSimulScramble(scramble: string, pinOrder: string): string |
       i++;
       // Looking at the back, the pins up toward the solver are down from the front, and clockwise is reversed.
       const [near, far] = flipped ? [-down, -up] : [up, down];
-      return `${token.text}(${signed(near)},${signed(far)})`;
+      return `${token.text} ${formatTurn(near)}/${formatTurn(far)}`;
     })
     .join(" ");
 }
 
 /** The dial positions after a 7-simul scramble as `sevenSimulScramble` writes it, or null if it doesn't read. */
 export function sevenSimulState(simul: string): number[] | null {
-  const moves = simul.trim().split(/\s+/).map((move) => /^(.+)\((-?\d+),(-?\d+)\)$/.exec(move));
-  const order = parsePinOrder(moves.map((m, i) => (m ? m[1] : simul.trim().split(/\s+/)[i])).join(" "));
+  if (!sevenSimulSteps(simul)) return null;
+  const steps = [...simul.matchAll(SIMUL_STEP)];
+  const order = parsePinOrder(steps.map((m) => m[1] ?? m[4]).join(" "));
   if (!order.ok) return null;
-  const amounts = moves.flatMap((m) => (m ? [[Number(m[2]), Number(m[3])]] : []));
+  const amounts = steps.filter((m) => m[1]).map((m) => [readTurn(m[2]), readTurn(m[3])]);
   const state = Array<number>(18).fill(0);
   setups(order.tokens).forEach(({ up, flipped }, i) => {
     const [near, far] = amounts[i];

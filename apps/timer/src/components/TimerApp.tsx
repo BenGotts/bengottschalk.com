@@ -16,7 +16,7 @@ import { useCarriedMemo, updateFiltered, updateMapped, type Mapped } from "@/lib
 import { useEventSolves } from "@/lib/useEventSolves";
 import { addSolve, db, deleteSolve, ensureMainSession, getMeta, setMeta, setSotd, updateSolve } from "@/lib/db";
 import { colorsForEvent, DEFAULT_STORED, migrateSettings, screenAverageSpecs, setGlobal, settingsForEvent, type StoredSettings } from "@/lib/settings";
-import { sevenSimulScramble } from "@/lib/clockSimul";
+import { sevenSimulScramble, sevenSimulSteps } from "@/lib/clockSimul";
 import { generateMultiBlindScrambles } from "@/lib/scrambles";
 import { formatSolve } from "@/lib/format";
 import { megaminxLines } from "@/lib/scrambleLines";
@@ -775,12 +775,13 @@ function ScrambleText({ scramble, eventId }: { scramble: string; eventId: string
       </span>
     );
   }
-  if (!scramble.includes("(")) return scramble;
   if (eventId === "clock") {
-    // 7-simul: never break inside a setup like "UR(3,-5)".
+    // 7-simul: never break inside a step like "dl 3+/2-".
+    const steps = sevenSimulSteps(scramble);
     // oxlint-disable-next-line react/no-array-index-key
-    return scramble.split(" ").map((move, i) => <Fragment key={i}>{i > 0 && " "}<span className="whitespace-nowrap">{move}</span></Fragment>);
+    return steps ? steps.map((step, i) => <Fragment key={i}>{i > 0 && " "}<span className="whitespace-nowrap">{step}</span></Fragment>) : scramble;
   }
+  if (!scramble.includes("(")) return scramble;
   return (scramble.match(/[^/]+\/?|\//g) ?? [scramble]).map((part, i) => (
     // Index keys are fine: the parts of one scramble never reorder.
     // oxlint-disable-next-line react/no-array-index-key

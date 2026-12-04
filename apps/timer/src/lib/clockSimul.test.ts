@@ -2,7 +2,7 @@ import { randomScrambleForEvent } from "cubing/scramble";
 import { puzzles } from "cubing/puzzles";
 import { Alg } from "cubing/alg";
 import { describe, expect, it } from "vitest";
-import { clockState, DEFAULT_PIN_ORDER, downTurn, parsePinOrder, sevenSimulScramble, sevenSimulState, upTurn } from "./clockSimul";
+import { clockState, DEFAULT_PIN_ORDER, downTurn, parsePinOrder, PIN_ORDER_PRESETS, sevenSimulScramble, sevenSimulState, sevenSimulSteps, upTurn } from "./clockSimul";
 
 type Kpuzzle = Awaited<ReturnType<typeof puzzles.clock.kpuzzle>>;
 
@@ -13,10 +13,10 @@ function cubingDials(kpuzzle: Kpuzzle, alg: string): number[] {
 }
 
 const mod12 = (v: number[]) => v.map((x) => ((x % 12) + 12) % 12);
-/** A 7-simul setup's two amounts. */
-const amounts = (move: string) => /\((-?\d+),(-?\d+)\)/.exec(move)!.slice(1).map(Number);
-/** The same turn the other way round (6 hours either way is 6). */
-const flip = (x: number) => (x === 6 ? 6 : -x);
+/** A 7-simul step's two turns. */
+const turns = (step: string) => step.split(" ")[1].split("/");
+/** The same turn the other way round (6 hours either way is 6+). */
+const reverse = (turn: string) => (turn === "0" || turn === "6+" ? turn : `${turn[0]}${turn[1] === "+" ? "-" : "+"}`);
 
 const SCRAMBLE = "UR2- DR0+ DL2+ UL5- U4+ R4- D6+ L4- ALL6+ y2 U1- R6+ D3+ L2+ ALL1-";
 
@@ -47,36 +47,49 @@ describe("one setup's turns", () => {
 });
 
 describe("parsePinOrder", () => {
-  it("reads the default and other spellings", () => {
-    expect(parsePinOrder(DEFAULT_PIN_ORDER).ok).toBe(true);
-    expect(parsePinOrder("ur, dr, u, r, d, l, ur+dl").ok).toBe(true);
+  it.each(PIN_ORDER_PRESETS)("reads $name's order", ({ order }) => {
+    expect(parsePinOrder(order).ok).toBe(true);
+  });
+  it("reads lowercase corners as every pin but that one", () => {
+    const order = parsePinOrder("dl R DR \\ UL L ur");
+    expect(order.ok && order.tokens.map((t) => (t.kind === "pins" ? t.pins : t.text))).toEqual([
+      ["UL", "UR", "DR"], ["UR", "DR"], ["DR"], ["UL", "DR"], ["UL"], ["UL", "DL"], ["UL", "DR", "DL"],
+    ]);
+  });
+  it("reads other spellings", () => {
+    expect(parsePinOrder("dl, r, DR, BS, UL, l, ur")).toMatchObject({ ok: true, tokens: expect.arrayContaining([expect.objectContaining({ text: "\\" })]) });
+    expect(parsePinOrder("UR DR U R D L UR+DL").ok).toBe(true);
   });
   it("explains what's wrong", () => {
-    expect(parsePinOrder("UR DR DL UL U R")).toEqual({ ok: false, error: "7-simul uses 7 pin setups; that's 6." });
-    expect(parsePinOrder("UR DR DL UL U R Q")).toMatchObject({ ok: false, error: expect.stringContaining("\"Q\"") });
-    expect(parsePinOrder("UR DR DL UL U R U+D")).toMatchObject({ ok: false, error: expect.stringContaining("every pin up") });
-    expect(parsePinOrder("UR UR DL UL U R /")).toMatchObject({ ok: false, error: expect.stringContaining("can't reach") });
+    expect(parsePinOrder("dl R DR \\ UL L")).toEqual({ ok: false, error: "7-simul uses 7 pin setups; that's 6." });
+    expect(parsePinOrder("dl R DR \\ UL L Q")).toMatchObject({ ok: false, error: expect.stringContaining("\"Q\"") });
+    expect(parsePinOrder("dl R DR \\ UL L U+D")).toMatchObject({ ok: false, error: expect.stringContaining("every pin up") });
+    // Capital DL is the DL pin alone, not every pin but DL.
+    expect(parsePinOrder("DL R DR \\ UL L ur")).toMatchObject({ ok: false, error: expect.stringContaining("can't reach") });
   });
 });
 
 describe("sevenSimulScramble", () => {
-  const orders = [DEFAULT_PIN_ORDER, "UR DL U D L DRw \\", "U R D L y2 DRw URw /", "U R D L x2 ULw DLw /"];
+  const orders = [...PIN_ORDER_PRESETS.map((p) => p.order), "U R D L UR DR /", "U R D L y2 ul dl /", "U R D L x2 dr ur /"];
   it.each(orders)("reaches the same position as the WCA scramble (%s)", async (order) => {
     for (let n = 0; n < 10; n++) {
       const scramble = n === 0 ? SCRAMBLE : (await randomScrambleForEvent("clock")).toString();
       const simul = sevenSimulScramble(scramble, order)!;
-      expect(simul).toMatch(/^(\S+\(-?\d,-?\d\)|[xyz]2)( (\S+\(-?\d,-?\d\)|[xyz]2))*$/);
+      expect(sevenSimulSteps(simul)).toHaveLength(order.split(" ").length);
       expect(sevenSimulState(simul)).toEqual(clockState(scramble));
     }
   });
   it("gives the same turns for the same pins seen from the back", () => {
-    const front = sevenSimulScramble(SCRAMBLE, DEFAULT_PIN_ORDER)!.split(" ");
-    const back = sevenSimulScramble(SCRAMBLE, "U R D L y2 DRw URw /")!.split(" ");
+    const front = sevenSimulSteps(sevenSimulScramble(SCRAMBLE, "U R D L UR DR /")!)!;
+    const back = sevenSimulSteps(sevenSimulScramble(SCRAMBLE, "U R D L y2 ul dl /")!)!;
     expect(back.slice(0, 4)).toEqual(front.slice(0, 4));
     // Seen from the back, the near and far sides swap and clockwise reverses.
-    expect(amounts(back[5])).toEqual(amounts(front[4]).toReversed().map(flip));
+    expect(turns(back[5])).toEqual(turns(front[4]).toReversed().map(reverse));
   });
   it("keeps the order's names and flips", () => {
-    expect(sevenSimulScramble(SCRAMBLE, "u r d l y2 drw urw /")).toMatch(/^U\(.+\) R\(.+\) D\(.+\) L\(.+\) y2 DRw\(.+\) URw\(.+\) \/\(.+\)$/);
+    expect(sevenSimulScramble(SCRAMBLE, "u r d l y2 ul dl fs")).toMatch(/^U \S+ R \S+ D \S+ L \S+ y2 ul \S+ dl \S+ \/ \S+$/);
+  });
+  it("writes turns as the 7-simul solver does", () => {
+    expect(sevenSimulScramble(SCRAMBLE, DEFAULT_PIN_ORDER)).toMatch(/^dl (0|[1-6][+-])\/(0|[1-6][+-]) R .+ ur (0|[1-6][+-])\/(0|[1-6][+-])$/);
   });
 });
