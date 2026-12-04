@@ -197,6 +197,20 @@ function formatTurn(x: number): string {
 
 const readTurn = (turn: string) => (turn === "0" ? 0 : Number(turn[0]) * (turn[1] === "+" ? 1 : -1));
 
+/**
+ * Whether the left hand turns the up-pin side in a setup (pins up as the
+ * solver sees them). Each hand turns a dial in its own column: a column
+ * whose pins are all up or all down decides. When both columns have an up
+ * and a down pin (U, D, / and \\), the left hand takes UL, as the 7-simul
+ * memo trainers do for / and \\.
+ */
+export function leftTurnsUp(up: readonly Pin[]): boolean {
+  const [ul, dl, ur, dr] = (["UL", "DL", "UR", "DR"] as const).map((p) => up.includes(p));
+  if (ul === dl) return ul;
+  if (ur === dr) return !ur;
+  return ul;
+}
+
 /** One 7-simul step (`dl 3+/2-`) or a flip, as `sevenSimulScramble` writes them. */
 const SIMUL_STEP = /(\S+) (0|[1-6][+-])\/(0|[1-6][+-])|\b([xyz]2)\b/g;
 
@@ -207,11 +221,11 @@ export function sevenSimulSteps(simul: string): string[] | null {
 }
 
 /**
- * A WCA clock scramble rewritten as 7-simul in the given pin order, written as
- * the 7-simul solver writes it: each setup as `dl 3+/2-`, the first turn for a
- * dial next to an up pin, the second for one next to a down pin, both
- * clockwise (+) as the solver sees it. Flips stay where they were in the pin
- * order. Null if the scramble or the order doesn't read.
+ * A WCA clock scramble rewritten as 7-simul in the given pin order: each setup
+ * as `dl 2-/3+`, the left hand's turn then the right hand's, both clockwise
+ * (+) as the solver sees it (see `leftTurnsUp` for which dial each hand
+ * takes). Flips stay where they were in the pin order. Null if the scramble or
+ * the order doesn't read.
  */
 export function sevenSimulScramble(scramble: string, pinOrder: string): string | null {
   const order = parsePinOrder(pinOrder);
@@ -230,7 +244,8 @@ export function sevenSimulScramble(scramble: string, pinOrder: string): string |
       i++;
       // Looking at the back, the pins up toward the solver are down from the front, and clockwise is reversed.
       const [near, far] = flipped ? [-down, -up] : [up, down];
-      return `${token.text} ${formatTurn(near)}/${formatTurn(far)}`;
+      const [left, right] = leftTurnsUp(token.pins) ? [near, far] : [far, near];
+      return `${token.text} ${formatTurn(left)}/${formatTurn(right)}`;
     })
     .join(" ");
 }
@@ -242,9 +257,11 @@ export function sevenSimulState(simul: string): number[] | null {
   const order = parsePinOrder(steps.map((m) => m[1] ?? m[4]).join(" "));
   if (!order.ok) return null;
   const amounts = steps.filter((m) => m[1]).map((m) => [readTurn(m[2]), readTurn(m[3])]);
+  const pinTokens = order.tokens.filter((t) => t.kind === "pins");
   const state = Array<number>(18).fill(0);
   setups(order.tokens).forEach(({ up, flipped }, i) => {
-    const [near, far] = amounts[i];
+    const [left, right] = amounts[i];
+    const [near, far] = leftTurnsUp(pinTokens[i].pins) ? [left, right] : [right, left];
     const [upAmount, downAmount] = flipped ? [-far, -near] : [near, far];
     upTurn(up).forEach((x, d) => (state[d] = mod12(state[d] + x * upAmount)));
     downTurn(up).forEach((x, d) => (state[d] = mod12(state[d] + x * downAmount)));

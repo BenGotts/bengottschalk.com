@@ -16,6 +16,7 @@ export function wcaOrientationSuffix(scramble: string): string {
 }
 
 const CLOCK_FRONT_ORDER = ["UR", "DR", "DL", "UL", "U", "R", "D", "L", "ALL"];
+const clockOrderIndex = (pin: string) => CLOCK_FRONT_ORDER.indexOf(pin);
 
 /**
  * cubing.js writes the front of a clock scramble as `U R D L ALL UR DR DL UL`;
@@ -27,9 +28,8 @@ export function wcaClockOrder(scramble: string): string {
   const [front, ...rest] = scramble.trim().split(/\s+y2\s+/);
   if (rest.length !== 1) return scramble;
   const moves = front.split(/\s+/).map((move) => ({ move, pin: /^([A-Z]+)\d[+-]$/.exec(move)?.[1] ?? "" }));
-  const index = (pin: string) => CLOCK_FRONT_ORDER.indexOf(pin);
-  if (moves.some(({ pin }) => index(pin) < 0)) return scramble;
-  const ordered = [...moves].sort((a, b) => index(a.pin) - index(b.pin)).map(({ move }) => move);
+  if (moves.some(({ pin }) => clockOrderIndex(pin) < 0)) return scramble;
+  const ordered = moves.toSorted((a, b) => clockOrderIndex(a.pin) - clockOrderIndex(b.pin)).map(({ move }) => move);
   return `${ordered.join(" ")} y2 ${rest[0]}`;
 }
 

@@ -67,8 +67,9 @@ function SevenSimulForm({ enabled, pinOrder, scramble, onSave }: { enabled: bool
       <p className="text-sm text-muted">
         Seven pin setups, named by the pins up as you look at the clock: <code>UR</code> is that pin alone, <code>ur</code> every pin
         but UR, <code>U</code> both top pins, <code>/</code> UR and DL, <code>\</code> UL and DR (or join pins, like <code>UR+DL</code>).
-        Add <code>y2</code> or <code>x2</code> where you flip the clock. Each setup is written <code>dl 3+/2-</code>: turn a dial next to
-        an up pin 3 hours clockwise and one next to a down pin 2 hours counterclockwise, at the same time.
+        Add <code>y2</code> or <code>x2</code> where you flip the clock. Each setup is written <code>dl 2-/3+</code>: left hand 2 hours
+        counterclockwise, right hand 3 hours clockwise, at the same time, each on a dial in its own column. Where both columns have a pin up
+        and a pin down (<code>U</code>, <code>D</code>, <code>/</code>, <code>\</code>), the left hand turns UL.
       </p>
       {preview && (
         <div className="rounded-box bg-base-200 p-3 text-center">

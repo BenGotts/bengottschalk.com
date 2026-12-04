@@ -2,7 +2,7 @@ import { randomScrambleForEvent } from "cubing/scramble";
 import { puzzles } from "cubing/puzzles";
 import { Alg } from "cubing/alg";
 import { describe, expect, it } from "vitest";
-import { clockState, DEFAULT_PIN_ORDER, downTurn, parsePinOrder, PIN_ORDER_PRESETS, sevenSimulScramble, sevenSimulState, sevenSimulSteps, upTurn } from "./clockSimul";
+import { clockState, DEFAULT_PIN_ORDER, downTurn, parsePinOrder, leftTurnsUp, PIN_ORDER_PRESETS, sevenSimulScramble, sevenSimulState, sevenSimulSteps, upTurn } from "./clockSimul";
 
 type Kpuzzle = Awaited<ReturnType<typeof puzzles.clock.kpuzzle>>;
 
@@ -69,6 +69,19 @@ describe("parsePinOrder", () => {
   });
 });
 
+describe("leftTurnsUp", () => {
+  // The memo trainers' hand order: these setups read up-pin dial first (left), the rest down-pin dial first.
+  type P = "UL" | "UR" | "DR" | "DL";
+  const pins: Record<string, P[]> = {
+    ur: ["UL", "DR", "DL"], dr: ["UL", "UR", "DL"], UL: ["UL"], DL: ["DL"], L: ["UL", "DL"], "\\": ["UL", "DR"],
+    dl: ["UL", "UR", "DR"], ul: ["UR", "DR", "DL"], UR: ["UR"], DR: ["DR"], R: ["UR", "DR"], "/": ["UR", "DL"],
+  };
+  const leftUp = new Set(["ur", "dr", "UL", "DL", "L", "\\"]);
+  it.each(Object.keys(pins))("%s", (setup) => {
+    expect(leftTurnsUp(pins[setup])).toBe(leftUp.has(setup));
+  });
+});
+
 describe("sevenSimulScramble", () => {
   const orders = [...PIN_ORDER_PRESETS.map((p) => p.order), "U R D L UR DR /", "U R D L y2 ul dl /", "U R D L x2 dr ur /"];
   it.each(orders)("reaches the same position as the WCA scramble (%s)", async (order) => {
@@ -88,6 +101,12 @@ describe("sevenSimulScramble", () => {
   });
   it("keeps the order's names and flips", () => {
     expect(sevenSimulScramble(SCRAMBLE, "u r d l y2 ul dl fs")).toMatch(/^U \S+ R \S+ D \S+ L \S+ y2 ul \S+ dl \S+ \/ \S+$/);
+  });
+  it("puts the left hand's turn first", () => {
+    // BPaul's dl: DL is the only pin down, so the left hand turns DL (the back), the right hand an up pin.
+    const rest = " R 0/0 DR 0/0 ur 0/0 L 0/0 UL 0/0 \\ 0/0";
+    expect(sevenSimulState(`dl 1+/0${rest}`)).toEqual(mod12(downTurn(["UL", "UR", "DR"])));
+    expect(sevenSimulState(`dl 0/1+${rest}`)).toEqual(mod12(upTurn(["UL", "UR", "DR"])));
   });
   it("writes turns as the 7-simul solver does", () => {
     expect(sevenSimulScramble(SCRAMBLE, DEFAULT_PIN_ORDER)).toMatch(/^dl (0|[1-6][+-])\/(0|[1-6][+-]) R .+ ur (0|[1-6][+-])\/(0|[1-6][+-])$/);
