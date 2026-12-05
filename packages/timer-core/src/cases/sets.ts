@@ -1,5 +1,6 @@
 // The case sets, which events offer which, and the cases saved on solves.
 
+import { COLL_CASES, COLL_GROUP_OF_OLL, COLL_GROUPS, PLL_AFTER_COLL } from "./coll";
 import { OLL_CASES, OLL_GROUPS } from "./oll";
 import { PLL_CASES, PLL_GROUPS } from "./pll";
 import { SQ1_OBL_SET, SQ1_PBL_SET } from "./sq1";
@@ -9,6 +10,7 @@ export type { CaseDef, CaseGroup, CaseLayer, CasePair, CaseSet, CaseSetId, CaseS
 
 export const CASE_SETS: Record<CaseSetId, CaseSet> = {
   oll: { id: "oll", name: "OLL", puzzle: "3x3x3", picture: "orientation", typeHint: "27", groups: OLL_GROUPS, cases: OLL_CASES },
+  coll: { id: "coll", name: "COLL", puzzle: "3x3x3", picture: "corners", typeHint: "Pi3", groups: COLL_GROUPS, cases: COLL_CASES },
   pll: { id: "pll", name: "PLL", puzzle: "3x3x3", picture: "permutation", typeHint: "Ua", groups: PLL_GROUPS, cases: PLL_CASES },
   "sq1-obl": SQ1_OBL_SET,
   "sq1-pbl": SQ1_PBL_SET,
@@ -20,7 +22,8 @@ export interface CaseStep {
   layer?: CaseLayer;
 }
 
-const CFOP: readonly CaseStep[] = [{ set: "oll" }, { set: "pll" }];
+/** COLL only comes up after an OLL that leaves the cross oriented (see stepApplies). */
+const CFOP: readonly CaseStep[] = [{ set: "oll" }, { set: "coll" }, { set: "pll" }];
 
 /**
  * What can be tagged after a solve, by event, in the order the picker asks.
@@ -51,8 +54,19 @@ export function pairedSets(steps: readonly CaseStep[]): CaseSet[] {
     set.pair !== undefined && steps.some((step) => step.set === set.id && step.layer === "top") && steps.some((step) => step.set === set.id && step.layer === "bottom"));
 }
 
-/** The picks an event's solves can be tagged with (none for most events). */
-export const caseStepsFor = (eventId: string): readonly CaseStep[] => CASE_STEPS[eventId] ?? [];
+const WITHOUT_COLL: Readonly<Record<string, readonly CaseStep[]>> = Object.fromEntries(
+  Object.entries(CASE_STEPS).map(([eventId, steps]) => [eventId, steps.filter((step) => step.set !== "coll")]),
+);
+
+/** Whether an event's steps include COLL (so whether asking for it is a setting there). */
+export const offersColl = (eventId: string): boolean => (CASE_STEPS[eventId] ?? []).some((step) => step.set === "coll");
+
+/**
+ * The picks an event's solves can be tagged with (none for most events);
+ * with `coll: false`, without COLL. The same array each time, for React.
+ */
+export const caseStepsFor = (eventId: string, { coll = true }: { coll?: boolean } = {}): readonly CaseStep[] =>
+  (coll ? CASE_STEPS : WITHOUT_COLL)[eventId] ?? [];
 
 const BY_ID = new Map(Object.values(CASE_SETS).flatMap((set) => set.cases.map((c) => [c.id, c] as const)));
 
@@ -77,6 +91,29 @@ export function withCase(cases: readonly SolveCase[] | null | undefined, step: C
   return [...others, { set: step.set, case: key, ...(step.layer ? { layer: step.layer } : {}), source }];
 }
 
+/** The COLL group a solve's OLL leads to (null when it isn't one that leaves the cross oriented, or isn't tagged). */
+function collGroupOf(cases: readonly SolveCase[] | null | undefined): string | null {
+  const oll = caseFor(cases, { set: "oll" });
+  return oll ? COLL_GROUP_OF_OLL[oll.case] ?? null : null;
+}
+
+/**
+ * Whether a step comes up for a solve, given its cases so far: COLL only
+ * after an OLL that leaves the cross oriented (21–27); everything else always.
+ */
+export function stepApplies(cases: readonly SolveCase[] | null | undefined, step: CaseStep): boolean {
+  return step.set !== "coll" || collGroupOf(cases) !== null;
+}
+
+/**
+ * The cases to offer first for a step: after a COLL, the PLLs it should
+ * leave (the skip and the edges-only ones). Null when none stand out.
+ */
+export function expectedCases(cases: readonly SolveCase[] | null | undefined, step: CaseStep): CaseDef[] | null {
+  if (step.set !== "pll" || !caseFor(cases, { set: "coll" })) return null;
+  return PLL_AFTER_COLL.map((key) => caseDef("pll", key)!);
+}
+
 /** The step for the same set's other layer (Square-1's OBL bottom for its top, say); null for sets not tagged by layer. */
 const otherLayer = (step: CaseStep): CaseStep | null =>
   step.layer ? { set: step.set, layer: step.layer === "top" ? "bottom" : "top" } : null;
@@ -94,6 +131,10 @@ function goTogether(step: CaseStep, key: string, other: string): boolean {
  * puzzle with the top (an L top leaves L and line). Null when any can.
  */
 export function allowedCases(cases: readonly SolveCase[] | null | undefined, step: CaseStep): CaseDef[] | null {
+  if (step.set === "coll") {
+    const group = collGroupOf(cases);
+    return group === null ? null : CASE_SETS.coll.cases.filter((c) => c.group === group);
+  }
   const other = otherLayer(step);
   const otherCase = other && caseFor(cases, other);
   if (!otherCase) return null;
@@ -105,12 +146,23 @@ export function allowedCases(cases: readonly SolveCase[] | null | undefined, ste
 /**
  * withCase, but never leaving a pair that can't be: a pick that doesn't go
  * with the other layer's case clears that one (returned as `cleared`, so it
- * can be said), rather than saving a puzzle that can't exist.
+ * can be said), rather than saving a puzzle that can't exist. The same for
+ * an OLL and a COLL: an OLL that doesn't lead to the COLL tagged (one that
+ * doesn't leave the cross oriented, or another OCLL) clears the COLL, and a
+ * COLL for another OCLL than the OLL tagged clears the OLL.
  */
 export function withCaseChecked(
   cases: readonly SolveCase[] | null | undefined, step: CaseStep, key: string | null, source: SolveCase["source"] = "manual",
 ): { cases: SolveCase[]; cleared: SolveCase | null } {
   const next = withCase(cases, step, key, source);
+  if (key !== null && (step.set === "oll" || step.set === "coll")) {
+    const coll = caseFor(next, { set: "coll" });
+    const oll = caseFor(next, { set: "oll" });
+    const group = coll && caseDef("coll", coll.case)?.group;
+    if (!coll || !oll || group === undefined || group === COLL_GROUP_OF_OLL[oll.case]) return { cases: next, cleared: null };
+    const clear = step.set === "oll" ? coll : oll;
+    return { cases: withCase(next, clear, null), cleared: clear };
+  }
   const other = otherLayer(step);
   const otherCase = other && caseFor(next, other);
   if (key === null || !other || !otherCase || goTogether(step, key, otherCase.case)) return { cases: next, cleared: null };

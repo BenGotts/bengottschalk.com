@@ -4,15 +4,18 @@
 // case's probability is its share of them.
 //
 // "Its case" is checked against an independent list: csTimer's tables of
-// OLL and PLL cases (cs0x7f/cstimer, scramble_333_edit.js: oll_map and
-// pll_map), which define each case by its pieces' orientations or positions.
+// OLL, PLL and COLL cases (cs0x7f/cstimer, scramble_333_edit.js: oll_map,
+// pll_map and coll_map), which define each case by its pieces' orientations
+// or positions.
 
 import { describe, expect, it } from "vitest";
 import { cube3x3x3 } from "cubing/puzzles";
 import { KTransformation, type KPuzzle } from "cubing/kpuzzle";
 import { invertAlg } from "./cube";
 import { CASE_SETS } from "./sets";
-import type { CaseDef } from "./types";
+import type { CaseDef, CaseSet } from "./types";
+
+const caseDef = (set: CaseSet, key: string): CaseDef => set.cases.find((c) => c.key === key)!;
 
 const kpuzzle: KPuzzle = await cube3x3x3.kpuzzle();
 
@@ -50,6 +53,21 @@ const CSTIMER_PLL: [number, number, number, string][] = [
   [0x3120, 0x3012, 4, "V"], [0x3201, 0x3012, 4, "Y"],
 ];
 
+/**
+ * csTimer's COLL cases: [corners, corner orientations, weight out of 156,
+ * name], numbered as above. Its three cases with the corners already
+ * oriented (O-Adj, O-Diag, O-AUF) aren't here: they're PLLs after an OLL skip.
+ */
+const CSTIMER_COLL: [number, number, number, string][] = [
+  [0x3210, 0x2121, 2, "H-1"], [0x2301, 0x1212, 2, "H-2"], [0x1203, 0x1212, 4, "H-3"], [0x2013, 0x1212, 4, "H-4"],
+  [0x3021, 0x1020, 4, "L-1"], [0x1203, 0x0201, 4, "L-2"], [0x2301, 0x0102, 4, "L-3"], [0x3210, 0x1020, 4, "L-4"], [0x3102, 0x1020, 4, "L-5"], [0x2013, 0x0201, 4, "L-6"],
+  [0x3210, 0x1122, 4, "Pi-1"], [0x2301, 0x2112, 4, "Pi-2"], [0x1203, 0x1221, 4, "Pi-3"], [0x3102, 0x1122, 4, "Pi-4"], [0x2013, 0x1221, 4, "Pi-5"], [0x3021, 0x1122, 4, "Pi-6"],
+  [0x3210, 0x2220, 4, "S-1"], [0x2301, 0x0222, 4, "S-2"], [0x3021, 0x2220, 4, "S-3"], [0x2013, 0x2202, 4, "S-4"], [0x3102, 0x2220, 4, "S-5"], [0x1203, 0x2202, 4, "S-6"],
+  [0x1203, 0x1002, 4, "T-1"], [0x3102, 0x2100, 4, "T-2"], [0x2301, 0x0210, 4, "T-3"], [0x3210, 0x2100, 4, "T-4"], [0x2013, 0x1002, 4, "T-5"], [0x3021, 0x2100, 4, "T-6"],
+  [0x2301, 0x0120, 4, "U-1"], [0x3210, 0x1200, 4, "U-2"], [0x3021, 0x1200, 4, "U-3"], [0x2013, 0x2001, 4, "U-4"], [0x1203, 0x2001, 4, "U-5"], [0x3102, 0x1200, 4, "U-6"],
+  [0x3210, 0x1101, 4, "aS-1"], [0x2301, 0x1110, 4, "aS-2"], [0x3021, 0x1101, 4, "aS-3"], [0x2013, 0x1011, 4, "aS-4"], [0x1203, 0x1011, 4, "aS-5"], [0x3102, 0x1101, 4, "aS-6"],
+];
+
 /** csTimer's top-layer positions as cubing.js numbers them (edges UF UR UB UL, corners UFR URB UBL ULF). */
 const EDGE_AT = [1, 0, 3, 2];
 const CORNER_AT = [0, 3, 2, 1];
@@ -85,6 +103,16 @@ function cstimerPll(edges: number, corners: number): KTransformation {
     cp[CORNER_AT[i]] = CORNER_AT[digit(corners, i)];
   }
   return topLayer(ep, [0, 0, 0, 0], cp, [0, 0, 0, 0]);
+}
+
+function cstimerColl(corners: number, cornerTwists: number): KTransformation {
+  const cp = [0, 0, 0, 0];
+  const co = [0, 0, 0, 0];
+  for (let i = 0; i < 4; i++) {
+    cp[CORNER_AT[i]] = CORNER_AT[digit(corners, i)];
+    co[CORNER_AT[i]] = digit(cornerTwists, i);
+  }
+  return topLayer([0, 1, 2, 3], [0, 0, 0, 0], cp, co);
 }
 
 const caseState = (def: CaseDef) => kpuzzle.algToTransformation(invertAlg(def.alg));
@@ -160,5 +188,72 @@ describe("OLL groups", () => {
   it.each(CASE_SETS.oll.cases.map((c) => [c.name, c] as const))("%s is in the right kind of group", (_name, def) => {
     const expected = def.group === "skip" || def.group === "cross" ? 4 : def.group === "dot" ? 0 : 2;
     expect(orientedEdges(def)).toBe(expected);
+  });
+});
+
+describe("COLL", () => {
+  const { coll, oll } = CASE_SETS;
+  /** csTimer's names as ours: "Pi-3" is Pi3, "aS-2" AS2. */
+  const ours = (name: string) => name.replace("-", "").toUpperCase().replace("PI", "Pi");
+  /** Every way a case's corners look (where each is and which way it's turned), turned any way before and after. */
+  function cornerLooks(state: KTransformation): Set<string> {
+    const seen = new Set<string>();
+    for (const before of ["", "U", "U2", "U'"]) {
+      for (const after of ["", "U", "U2", "U'"]) {
+        const { CORNERS } = kpuzzle.defaultPattern().applyAlg(before).applyTransformation(state).applyAlg(after).patternData;
+        seen.add(`${CORNERS.pieces.slice(0, 4).join("")}|${CORNERS.orientation.slice(0, 4).join("")}`);
+      }
+    }
+    return seen;
+  }
+  const edgesOriented = (state: KTransformation) =>
+    kpuzzle.defaultPattern().applyTransformation(state).patternData.EDGES.orientation.every((o) => o === 0);
+  /** The OLL each group follows. */
+  const OLL_OF: Record<string, string> = { H: "21", Pi: "22", U: "23", T: "24", L: "25", AS: "26", S: "27" };
+
+  it("has every case once, with a unique id, in a group", () => {
+    expect(coll.cases.map((c) => c.key).toSorted()).toEqual(CSTIMER_COLL.map(([, , , name]) => ours(name)).toSorted());
+    expect(new Set(coll.cases.map((c) => c.id)).size).toBe(40);
+    for (const c of coll.cases) expect(c.id).toBe(`coll/${c.key}`);
+    for (const c of coll.cases) expect(coll.groups.map((g) => g.id)).toContain(c.group);
+  });
+
+  it.each(coll.cases.map((c) => [c.name, c] as const))("%s: the algorithm keeps the first two layers and the edges' orientation, and makes the case", (_name, def) => {
+    const state = caseState(def);
+    expect(restSolved(state)).toBe(true);
+    expect(edgesOriented(state)).toBe(true);
+    const [corners, twists] = CSTIMER_COLL.find(([, , , name]) => ours(name) === def.key)!;
+    expect(canonical(cornerLooks(state))).toBe(canonical(cornerLooks(cstimerColl(corners, twists))));
+    // Its corners are turned the way its group's OLL leaves them.
+    expect(canonical(looks(state, "orientation"))).toBe(canonical(looks(caseState(caseDef(oll, OLL_OF[def.group])), "orientation")));
+  });
+
+  // Of the 81 ways the corners can be turned, 27 add up right; all but the
+  // one with all of them oriented is an OCLL, and with 24 ways to place the
+  // corners each, that's 624 ways the corners can be.
+  const TOTAL = 26 * 24;
+  it("has no two cases alike, together making every way the corners can be after each OCLL, each as likely as its share", () => {
+    const shares = coll.cases.map((def) => cornerLooks(caseState(def)));
+    expect(new Set(shares.map(canonical)).size).toBe(40);
+    expect(shares.reduce((sum, seen) => sum + seen.size, 0)).toBe(TOTAL);
+    coll.cases.forEach((def, i) => expect(def.probability, def.name).toBeCloseTo(shares[i].size / TOTAL, 12));
+    for (const [, , weight, name] of CSTIMER_COLL) expect(caseDef(coll, ours(name)).probability, name).toBeCloseTo(weight / 156, 12);
+    // Each OCLL's cases cover all of its corner states: its turned corners (2 ways for H, 4 for the rest) times 24.
+    for (const group of coll.groups) {
+      const inGroup = coll.cases.flatMap((def, i) => (def.group === group.id ? [shares[i]] : []));
+      const orientations = new Set(inGroup.flatMap((seen) => [...seen].map((look) => look.split("|")[1])));
+      expect(orientations.size, group.id).toBe(group.id === "H" ? 2 : 4);
+      expect(inGroup.reduce((sum, seen) => sum + seen.size, 0), group.id).toBe(orientations.size * 24);
+    }
+  });
+
+  it("has probabilities adding up to 1, and within each OCLL to that OLL's share of the OCLLs", () => {
+    expect(coll.cases.reduce((sum, c) => sum + c.probability, 0)).toBeCloseTo(1, 12);
+    const ocll = Object.values(OLL_OF).reduce((sum, key) => sum + caseDef(oll, key).probability, 0);
+    expect(ocll).toBeCloseTo(13 / 108, 12);
+    for (const group of coll.groups) {
+      const sum = coll.cases.filter((c) => c.group === group.id).reduce((total, c) => total + c.probability, 0);
+      expect(sum, group.id).toBeCloseTo(caseDef(oll, OLL_OF[group.id]).probability / ocll, 12);
+    }
   });
 });

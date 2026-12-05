@@ -1,10 +1,17 @@
 import { describe, expect, it } from "vitest";
-import { allowedCases, CASE_SETS, caseDef, caseFor, caseSetsLabel, caseStepsFor, matchTyped, pairedSets, withCase, withCaseChecked } from "./sets";
+import { allowedCases, CASE_SETS, caseDef, caseFor, caseSetsLabel, caseStepsFor, expectedCases, matchTyped, offersColl, pairedSets, stepApplies, withCase, withCaseChecked } from "./sets";
 
 describe("case steps", () => {
-  it("asks for OLL then PLL on 3×3 events, OBL then PBL a layer at a time on Square-1, and nothing elsewhere", () => {
-    expect(caseStepsFor("333")).toEqual([{ set: "oll" }, { set: "pll" }]);
-    expect(caseStepsFor("333oh")).toEqual([{ set: "oll" }, { set: "pll" }]);
+  it("asks for OLL, COLL then PLL on 3×3 events, OBL then PBL a layer at a time on Square-1, and nothing elsewhere", () => {
+    expect(caseStepsFor("333")).toEqual([{ set: "oll" }, { set: "coll" }, { set: "pll" }]);
+    expect(caseStepsFor("333oh")).toEqual([{ set: "oll" }, { set: "coll" }, { set: "pll" }]);
+    expect(caseStepsFor("333", { coll: false })).toEqual([{ set: "oll" }, { set: "pll" }]);
+    // The same array each time.
+    expect(caseStepsFor("333", { coll: false })).toBe(caseStepsFor("333", { coll: false }));
+    expect(caseStepsFor("sq1", { coll: false })).toEqual(caseStepsFor("sq1"));
+    expect(offersColl("333")).toBe(true);
+    expect(offersColl("sq1")).toBe(false);
+    expect(offersColl("444")).toBe(false);
     expect(caseStepsFor("444")).toEqual([]);
     expect(caseStepsFor("sq1")).toEqual([
       { set: "sq1-obl", layer: "top" }, { set: "sq1-obl", layer: "bottom" },
@@ -13,7 +20,8 @@ describe("case steps", () => {
   });
 
   it("names an event's sets, and the ones named in pairs", () => {
-    expect(caseSetsLabel(caseStepsFor("333"))).toBe("OLL and PLL");
+    expect(caseSetsLabel(caseStepsFor("333"))).toBe("OLL, COLL and PLL");
+    expect(caseSetsLabel(caseStepsFor("333", { coll: false }))).toBe("OLL and PLL");
     expect(caseSetsLabel(caseStepsFor("sq1"))).toBe("OBL and PBL");
     expect(caseSetsLabel([{ set: "pll" }])).toBe("PLL");
     expect(pairedSets(caseStepsFor("333"))).toEqual([]);
@@ -146,5 +154,58 @@ describe("typing a case", () => {
     const allowed = obl.cases.filter((c) => c.key === "L" || c.key === "line");
     expect(keys(matchTyped(obl, "l", allowed).candidates)).toEqual(["line", "L"]);
     expect(matchTyped(obl, "lkite", allowed)).toEqual({ exact: null, candidates: [] });
+  });
+});
+
+describe("COLL", () => {
+  const { coll } = CASE_SETS;
+  const keys = (cases: { key: string }[] | null) => cases?.map((c) => c.key) ?? null;
+  const tagged = (oll: string | null, collKey: string | null = null) =>
+    withCase(withCase(null, { set: "oll" }, oll), { set: "coll" }, collKey);
+
+  it("comes up only after an OLL that leaves the cross oriented (21 to 27)", () => {
+    for (const oll of ["21", "22", "23", "24", "25", "26", "27"]) expect(stepApplies(tagged(oll), { set: "coll" }), oll).toBe(true);
+    for (const oll of ["skip", "1", "20", "28", "57"]) expect(stepApplies(tagged(oll), { set: "coll" }), oll).toBe(false);
+    expect(stepApplies(null, { set: "coll" })).toBe(false);
+    expect(stepApplies(null, { set: "pll" })).toBe(true);
+  });
+
+  it("offers only the OLL's corner orientation's cases", () => {
+    expect(keys(allowedCases(tagged("21"), { set: "coll" }))).toEqual(["H1", "H2", "H3", "H4"]);
+    expect(keys(allowedCases(tagged("22"), { set: "coll" }))).toEqual(["Pi1", "Pi2", "Pi3", "Pi4", "Pi5", "Pi6"]);
+    expect(keys(allowedCases(tagged("26"), { set: "coll" }))).toEqual(["AS1", "AS2", "AS3", "AS4", "AS5", "AS6"]);
+    expect(keys(allowedCases(tagged("27"), { set: "coll" }))).toEqual(["S1", "S2", "S3", "S4", "S5", "S6"]);
+    expect(allowedCases(null, { set: "coll" })).toBeNull();
+  });
+
+  it("puts the PLLs a COLL should leave first, once there's a COLL", () => {
+    expect(keys(expectedCases(tagged("22", "Pi3"), { set: "pll" }))).toEqual(["skip", "Ua", "Ub", "H", "Z"]);
+    expect(expectedCases(tagged("22"), { set: "pll" })).toBeNull();
+    expect(expectedCases(tagged("22", "Pi3"), { set: "oll" })).toBeNull();
+  });
+
+  it("clears the COLL when the OLL changes to one that can't lead to it, and says so", () => {
+    expect(withCaseChecked(tagged("22", "Pi3"), { set: "oll" }, "33")).toEqual({ cases: tagged("33"), cleared: tagged(null, "Pi3")[0] });
+    expect(withCaseChecked(tagged("22", "Pi3"), { set: "oll" }, "23").cleared?.case).toBe("Pi3");
+    expect(withCaseChecked(tagged("22", "Pi3"), { set: "oll" }, "22").cleared).toBeNull();
+    // Clearing the OLL leaves the COLL, which says what it was.
+    expect(withCaseChecked(tagged("22", "Pi3"), { set: "oll" }, null).cleared).toBeNull();
+    // A COLL for another OCLL clears the OLL instead.
+    const other = withCaseChecked(tagged("22", "Pi3"), { set: "coll" }, "U5");
+    expect(other.cleared?.set).toBe("oll");
+    expect(caseFor(other.cases, { set: "oll" })).toBeUndefined();
+    expect(caseFor(other.cases, { set: "coll" })?.case).toBe("U5");
+    expect(withCaseChecked(tagged("23", "Pi3"), { set: "coll" }, "U5").cleared).toBeNull();
+  });
+
+  it("is typed by name, in any case", () => {
+    expect(matchTyped(coll, "pi3").exact?.key).toBe("Pi3");
+    expect(matchTyped(coll, "u5").exact?.key).toBe("U5");
+    expect(matchTyped(coll, "AS2").exact?.key).toBe("AS2");
+    expect(keys(matchTyped(coll, "s").candidates)).toEqual(["S1", "S2", "S3", "S4", "S5", "S6"]);
+    expect(keys(matchTyped(coll, "a").candidates)).toEqual(["AS1", "AS2", "AS3", "AS4", "AS5", "AS6"]);
+    // Within the OLL's group, "p" is already narrowed to Pi.
+    expect(matchTyped(coll, "u5", allowedCases(tagged("22"), { set: "coll" }))).toEqual({ exact: null, candidates: [] });
+    expect(caseDef("coll", "Pi3")?.name).toBe("COLL Pi3");
   });
 });

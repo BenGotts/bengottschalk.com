@@ -1,12 +1,13 @@
 // Cases a solve can be tagged with (see sets.ts for the sets): the 3×3's
-// last layer, and Square-1's OBL and PBL a layer at a time.
+// last layer (and COLL, after an OLL that leaves the cross oriented), and
+// Square-1's OBL and PBL a layer at a time.
 
 /**
  * A set of cases a solve can be tagged with. ZBLL, say, would be a new id
  * here (the solve keeps ids as plain strings, so a newer set needs no
  * migration).
  */
-export type CaseSetId = "oll" | "pll" | "sq1-obl" | "sq1-pbl";
+export type CaseSetId = "oll" | "coll" | "pll" | "sq1-obl" | "sq1-pbl";
 
 /** Which layer a case is on, for puzzles tagged a layer at a time (Square-1's top and bottom). */
 export type CaseLayer = "top" | "bottom";
@@ -67,12 +68,16 @@ export interface CasePair {
 
 export interface CaseSet {
   id: CaseSetId;
-  /** "OLL", "PLL", "OBL", "PBL". */
+  /** "OLL", "COLL", "PLL", "OBL", "PBL". */
   name: string;
   /** Which puzzle the pictures are of (which picture to draw). */
   puzzle: "3x3x3" | "square1";
-  /** What the set's pictures show: OLL and OBL only which pieces are which color, PLL and PBL every color. */
-  picture: "orientation" | "permutation";
+  /**
+   * What the set's pictures show: OLL and OBL only which pieces are which
+   * color, PLL and PBL every color, COLL every color of the corners (with
+   * the edges oriented, so their sides greyed).
+   */
+  picture: "orientation" | "permutation" | "corners";
   /** An example of what to type, for the picker: "27", "Ua". */
   typeHint: string;
   /** For sets tagged a layer at a time: the pair a top and a bottom case make, or null if they can't go together. */
@@ -81,6 +86,6 @@ export interface CaseSet {
   parity?: (top: string, bottom: string) => boolean | null;
   /** Groups in the order the picker shows them. */
   groups: readonly CaseGroup[];
-  /** Every case: the skip first, then in the usual order (OLL by number, PLL by name). */
+  /** Every case: the skip first (COLL has none), then in the usual order (OLL by number, PLL by name, COLL by group). */
   cases: readonly CaseDef[];
 }

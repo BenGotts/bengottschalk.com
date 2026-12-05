@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import type { Solve } from "../solve";
 import { CASE_SETS, withCase } from "./sets";
-import { casePairStats, caseSetStats, parityStats } from "./stats";
+import { casePairStats, caseSetStats, collPllStats, parityStats } from "./stats";
 
 const solve = (timeMs: number, oll: string | null, pll: string | null, penalty: Solve["penalty"] = "none"): Solve => ({
   id: String(Math.random()), eventId: "333", sessionId: "main-333", timeMs, penalty, scramble: "", comment: "",
@@ -87,5 +87,34 @@ describe("Square-1 pair stats", () => {
       noParity: { count: 3, meanMs: 12_000, dnfs: 0 },
     });
     expect(parityStats([], CASE_SETS["sq1-pbl"]).rate).toBeNull();
+  });
+});
+
+describe("PLL after COLL", () => {
+  const withColl = (timeMs: number, coll: string | null, pll: string | null, penalty: Solve["penalty"] = "none"): Solve => {
+    const base = solve(timeMs, "22", pll, penalty);
+    return { ...base, cases: withCase(base.cases, { set: "coll" }, coll) };
+  };
+
+  it("counts the PLLs a COLL should leave, the skips among them, and the rest", () => {
+    const stats = collPllStats([
+      withColl(8_000, "Pi3", "skip"),
+      withColl(9_000, "Pi3", "Ua"),
+      withColl(10_000, "Pi1", "Z", "dnf"),
+      withColl(12_000, "Pi2", "T"),
+      // Not counted: no COLL, or no PLL.
+      withColl(7_000, null, "skip"),
+      withColl(7_000, "Pi3", null),
+    ]);
+    expect(stats.tagged).toBe(4);
+    expect(stats.expected).toEqual({ count: 3, meanMs: 8_500, dnfs: 1 });
+    expect(stats.skip).toEqual({ count: 1, meanMs: 8_000, dnfs: 0 });
+    expect(stats.other).toEqual({ count: 1, meanMs: 12_000, dnfs: 0 });
+    expect(stats.expectedRate).toBeCloseTo(3 / 4);
+    expect(stats.skipRate).toBeCloseTo(1 / 4);
+  });
+
+  it("has no rates with nothing tagged", () => {
+    expect(collPllStats([])).toMatchObject({ tagged: 0, expectedRate: null, skipRate: null });
   });
 });

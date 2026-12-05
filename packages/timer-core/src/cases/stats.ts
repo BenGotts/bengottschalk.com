@@ -1,9 +1,11 @@
 // Stats by case: how often each came up against how often it should, the
-// cases not seen yet, and the mean time of the solves that had each; and for
-// Square-1, by the pair its two layers make, and how often it had parity. Solves aren't split into steps,
-// so that's the whole solve's time.
+// cases not seen yet, and the mean time of the solves that had each; for
+// Square-1, by the pair its two layers make, and how often it had parity;
+// and after a COLL, how often the PLL was one it should leave. Solves aren't
+// split into steps, so that's the whole solve's time.
 
 import { solveValue, type Solve } from "../solve";
+import { PLL_AFTER_COLL } from "./coll";
 import { caseFor, type CaseStep } from "./sets";
 import type { CaseDef, CasePair, CaseSet } from "./types";
 
@@ -145,4 +147,51 @@ export function parityStats(solves: readonly Solve[], set: CaseSet): ParityStats
     ({ count: t.count, meanMs: t.counted > 0 ? t.sum / t.counted : null, dnfs: t.count - t.counted });
   const tagged = totals.parity.count + totals.noParity.count;
   return { tagged, parity: out(totals.parity), noParity: out(totals.noParity), rate: tagged > 0 ? totals.parity.count / tagged : null };
+}
+
+export interface CollPllStats {
+  /** Solves with a COLL and a PLL tagged. */
+  tagged: number;
+  /** The PLL was one a COLL leaves: an edges-only one (Ua, Ub, H, Z) or a skip. */
+  expected: ParityCount;
+  /** Of those, a skip. */
+  skip: ParityCount;
+  /** Any other PLL: the COLL went wrong (or was the wrong one). */
+  other: ParityCount;
+  /** Shares of `tagged` (0 to 1), null with none tagged. A right COLL skips the PLL 1 time in 12. */
+  expectedRate: number | null;
+  skipRate: number | null;
+}
+
+/** After a COLL, how often the PLL was one it should leave (and a skip), against anything else, from solves with both tagged. */
+export function collPllStats(solves: readonly Solve[]): CollPllStats {
+  const blank = () => ({ count: 0, sum: 0, counted: 0 });
+  const totals = { expected: blank(), skip: blank(), other: blank() };
+  const add = (total: ReturnType<typeof blank>, value: number) => {
+    total.count++;
+    if (Number.isFinite(value)) {
+      total.sum += value;
+      total.counted++;
+    }
+  };
+  for (const solve of solves) {
+    const pll = caseFor(solve.cases, { set: "pll" });
+    if (!pll || !caseFor(solve.cases, { set: "coll" })) continue;
+    const value = solveValue(solve);
+    if (PLL_AFTER_COLL.includes(pll.case)) {
+      add(totals.expected, value);
+      if (pll.case === "skip") add(totals.skip, value);
+    } else add(totals.other, value);
+  }
+  const out = (t: ReturnType<typeof blank>): ParityCount =>
+    ({ count: t.count, meanMs: t.counted > 0 ? t.sum / t.counted : null, dnfs: t.count - t.counted });
+  const tagged = totals.expected.count + totals.other.count;
+  return {
+    tagged,
+    expected: out(totals.expected),
+    skip: out(totals.skip),
+    other: out(totals.other),
+    expectedRate: tagged > 0 ? totals.expected.count / tagged : null,
+    skipRate: tagged > 0 ? totals.skip.count / tagged : null,
+  };
 }
