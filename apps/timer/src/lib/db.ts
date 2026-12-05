@@ -12,6 +12,7 @@ import type { Solve, TimingMethod } from "@bengottschalk/timer-core/solve";
 import { createMainSession, deleteBranch, deletingKeepsSolves, mainSessionId, type TimerSession } from "@bengottschalk/timer-core/sessions";
 import { withMarkEvents, type DatedSotdMark, type SotdMark } from "@bengottschalk/timer-core/sotd";
 import { uuidv7 } from "@bengottschalk/timer-core/id";
+import { withCaseChecked, type CaseStep, type SolveCase } from "@bengottschalk/timer-core/cases/sets";
 
 interface MetaEntry {
   key: string;
@@ -158,6 +159,23 @@ export async function addSolve(input: NewSolve): Promise<Solve> {
 
 export async function updateSolve(id: string, changes: Partial<Omit<Solve, "id">>): Promise<void> {
   await db.solves.update(id, { ...changes, updatedAt: Date.now() });
+}
+
+/**
+ * Sets (or, with null, clears) one of a solve's cases. It reads the solve's
+ * cases and writes them back in one transaction, so picks made quickly one
+ * after another (an OLL, then its COLL) each build on the last instead of
+ * the second overwriting the first from a copy read before the first saved.
+ * Returns the case cleared because it couldn't go with this one, if any.
+ */
+export async function setSolveCase(id: string, step: CaseStep, key: string | null): Promise<SolveCase | null> {
+  return db.transaction("rw", db.solves, async () => {
+    const solve = await db.solves.get(id);
+    if (!solve) return null;
+    const next = withCaseChecked(solve.cases, step, key);
+    await db.solves.update(id, { cases: next.cases, updatedAt: Date.now() });
+    return next.cleared;
+  });
 }
 
 /** Marks a solve deleted (kept so the deletion syncs) and clears its Solve of the Day mark. */

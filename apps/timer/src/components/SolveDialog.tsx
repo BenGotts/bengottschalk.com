@@ -10,12 +10,12 @@ import { loadCompetitionScrambles } from "@/lib/wca/results";
 import { localDate, sotdClipboardText, sotdKey, sotdReplaceQuestion, type SotdDetails } from "@bengottschalk/timer-core/sotd";
 import { formatTime, type Precision } from "@bengottschalk/timer-core/time";
 import { confirmSolveDeletion } from "@/lib/confirm";
-import { deleteSolve, setSotd, updateSolve } from "@/lib/db";
+import { deleteSolve, setSolveCase, setSotd, updateSolve } from "@/lib/db";
 import { formatDateTime, formatDay, formatSolveWithPoints, multiPointsText } from "@/lib/format";
 import Modal from "./Modal";
 import type { ColorScheme } from "@/lib/colorSchemes";
 import ScrambleImage from "./ScrambleImage";
-import { CASE_SETS, caseDef, caseFor, caseSetsLabel, caseStepsFor, pairedSets, stepApplies, withCaseChecked, type CaseStep, type SolveCase } from "@bengottschalk/timer-core/cases/sets";
+import { CASE_SETS, caseDef, caseFor, caseSetsLabel, caseStepsFor, pairedSets, stepApplies, type CaseStep, type SolveCase } from "@bengottschalk/timer-core/cases/sets";
 import CasePicker from "./CasePicker";
 import CasePicture from "./CasePicture";
 
@@ -267,11 +267,10 @@ function SolveCases({ solve, editable, scheme }: { solve: Solve; editable: boole
   const steps: CaseStep[] = [...eventSteps, ...extra.map((entry) => ({ set: entry.set, ...(entry.layer ? { layer: entry.layer } : {}) }))];
   if (steps.length === 0) return null;
   const save = (step: CaseStep, key: string | null) => {
-    const next = withCaseChecked(solve.cases, step, key);
     // Named in full for the 3×3's sets ("OLL 33"), by key for Square-1's layers ("kite").
     const because = key === null ? key : step.layer ? key : caseDef(step.set, key)?.name ?? key;
-    setCleared(next.cleared && because !== null ? { entry: next.cleared, because } : null);
-    void updateSolve(solve.id, { cases: next.cases });
+    setCleared(null);
+    void setSolveCase(solve.id, step, key).then((gone) => setCleared(gone && because !== null ? { entry: gone, because } : null));
   };
   // Parity, from both PBL layers' cases.
   const parity = pairedSets(steps).flatMap((set) => {

@@ -46,6 +46,7 @@
     "daisyui": "^5.7.50",
     "drizzle-kit": "^0.31.11",
     "esbuild": "^0.28.2",
+    "fake-indexeddb": "^6.2.9",
     "oxlint": "1.89.0",
     "oxlint-tsgolint": "7.0.2005",
     "tailwindcss": "^4.3.3",
