@@ -1,6 +1,6 @@
 // Stats by case: how often each came up against how often it should, the
 // cases not seen yet, and the mean time of the solves that had each; and for
-// Square-1, by the pair its two layers make. Solves aren't split into steps,
+// Square-1, by the pair its two layers make, and how often it had parity. Solves aren't split into steps,
 // so that's the whole solve's time.
 
 import { solveValue, type Solve } from "../solve";
@@ -102,4 +102,47 @@ export function casePairStats(solves: readonly Solve[], set: CaseSet): CasePairS
     dnfs: total.count - total.counted,
   }));
   return { tagged, pairs: pairs.toSorted((a, b) => b.count - a.count || a.pair.name.localeCompare(b.pair.name)) };
+}
+
+export interface ParityCount {
+  count: number;
+  /** Mean whole time (with +2s, in ms) leaving out DNFs; null when there's none to average. */
+  meanMs: number | null;
+  dnfs: number;
+}
+
+export interface ParityStats {
+  /** Solves with both layers tagged in this set. */
+  tagged: number;
+  parity: ParityCount;
+  noParity: ParityCount;
+  /** The share with parity (0 to 1; a random puzzle has it half the time), null with none tagged. */
+  rate: number | null;
+}
+
+/**
+ * How often the puzzle had parity, from solves with both layers of a set
+ * that can tell (Square-1's PBL) tagged, and how long those solves took
+ * against the rest. Whether CSP was traced doesn't matter: parity is in the
+ * two layers' cases.
+ */
+export function parityStats(solves: readonly Solve[], set: CaseSet): ParityStats {
+  const totals = { parity: { count: 0, sum: 0, counted: 0 }, noParity: { count: 0, sum: 0, counted: 0 } };
+  for (const solve of solves) {
+    const top = caseFor(solve.cases, { set: set.id, layer: "top" });
+    const bottom = caseFor(solve.cases, { set: set.id, layer: "bottom" });
+    const parity = top && bottom ? set.parity?.(top.case, bottom.case) : null;
+    if (parity === null || parity === undefined) continue;
+    const total = parity ? totals.parity : totals.noParity;
+    total.count++;
+    const value = solveValue(solve);
+    if (Number.isFinite(value)) {
+      total.sum += value;
+      total.counted++;
+    }
+  }
+  const out = (t: { count: number; sum: number; counted: number }): ParityCount =>
+    ({ count: t.count, meanMs: t.counted > 0 ? t.sum / t.counted : null, dnfs: t.count - t.counted });
+  const tagged = totals.parity.count + totals.noParity.count;
+  return { tagged, parity: out(totals.parity), noParity: out(totals.noParity), rate: tagged > 0 ? totals.parity.count / tagged : null };
 }

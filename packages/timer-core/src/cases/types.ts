@@ -35,6 +35,8 @@ export interface CaseDef {
   name: string;
   /** A well-known name some cases have, like "Sune". */
   nickname?: string;
+  /** Other names it can be typed as, after its key: a PBL case's 3×3 PLL name ("Jb" for Ja). */
+  aliases?: readonly string[];
   /** The group's id in the set (see CaseSet.groups). */
   group: string;
   /** How likely a random last layer is this case. */
@@ -75,6 +77,8 @@ export interface CaseSet {
   typeHint: string;
   /** For sets tagged a layer at a time: the pair a top and a bottom case make, or null if they can't go together. */
   pair?: (top: string, bottom: string) => CasePair | null;
+  /** For Square-1's PBL: whether a top and a bottom case together mean parity (null if either isn't a case). */
+  parity?: (top: string, bottom: string) => boolean | null;
   /** Groups in the order the picker shows them. */
   groups: readonly CaseGroup[];
   /** Every case: the skip first, then in the usual order (OLL by number, PLL by name). */

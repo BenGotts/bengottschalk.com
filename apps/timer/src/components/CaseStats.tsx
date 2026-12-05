@@ -2,7 +2,7 @@
 
 import { memo, useMemo, useState } from "react";
 import { CASE_SETS, caseSetsLabel, pairedSets, type CaseSet, type CaseStep } from "@bengottschalk/timer-core/cases/sets";
-import { casePairStats, caseSetStats, type CaseCount, type CasePairCount, type CasePairStats, type CaseSetStats } from "@bengottschalk/timer-core/cases/stats";
+import { casePairStats, caseSetStats, parityStats, type CaseCount, type CasePairCount, type CasePairStats, type CaseSetStats, type ParityStats } from "@bengottschalk/timer-core/cases/stats";
 import type { Solve } from "@bengottschalk/timer-core/solve";
 import type { Precision } from "@bengottschalk/timer-core/time";
 import type { ColorScheme } from "@/lib/colorSchemes";
@@ -29,12 +29,13 @@ const percent = (share: number) => `${(share * 100).toFixed(share > 0 && share <
 /**
  * Case stats under the session's stats: how many solves are tagged and how
  * many cases have come up, opening a table of every case (and, for
- * Square-1, of the pairs the two layers make).
+ * Square-1, of the pairs the two layers make and how often it had parity).
  */
 function CaseStats({ eventId, steps, solves, precision, scheme, asking }: Props) {
   const [open, setOpen] = useState(false);
   const all = useMemo(() => steps.map((step) => ({ step, stats: caseSetStats(solves, CASE_SETS[step.set], step.layer) })), [steps, solves]);
   const pairs = useMemo(() => pairedSets(steps).map((set) => ({ set, stats: casePairStats(solves, set) })), [steps, solves]);
+  const parity = useMemo(() => pairedSets(steps).filter((set) => set.parity).map((set) => ({ set, stats: parityStats(solves, set) })), [steps, solves]);
   if (!asking && all.every(({ stats }) => stats.tagged === 0)) return null;
   const title = `${caseSetsLabel(steps)} cases`;
 
@@ -51,9 +52,15 @@ function CaseStats({ eventId, steps, solves, precision, scheme, asking }: Props)
             <span>{stats.tagged} tagged · {stats.cases.length - stats.unseen.length}/{stats.cases.length} seen</span>
           </li>
         ))}
+        {parity.map(({ set, stats }) => stats.tagged > 0 && (
+          <li key={`${set.id}-parity`} className="flex justify-between">
+            <span className="text-muted">Parity</span>
+            <span>{stats.parity.count}/{stats.tagged} · {percent(stats.rate ?? 0)}</span>
+          </li>
+        ))}
       </ul>
       <Modal open={open} onClose={() => setOpen(false)} title={title} wide>
-        <CaseStatsDetails eventId={eventId} all={all} pairs={pairs} precision={precision} scheme={scheme} />
+        <CaseStatsDetails eventId={eventId} all={all} pairs={pairs} parity={parity} precision={precision} scheme={scheme} />
       </Modal>
     </div>
   );
@@ -80,18 +87,20 @@ const PAIR_SORTS: Record<PairSort, (a: CasePairCount, b: CasePairCount) => numbe
   under: (a, b) => a.frequency / a.pair.probability - b.frequency / b.pair.probability,
 };
 
-function CaseStatsDetails({ eventId, all, pairs, precision, scheme }: {
+function CaseStatsDetails({ eventId, all, pairs, parity, precision, scheme }: {
   eventId: string;
   all: { step: CaseStep; stats: CaseSetStats }[];
   pairs: { set: CaseSet; stats: CasePairStats }[];
+  parity: { set: CaseSet; stats: ParityStats }[];
   precision: Precision;
   scheme: ColorScheme;
 }) {
   const [tab, setTab] = useState(0);
   const [sort, setSort] = useState<Sort>("case");
-  const tabs = [...all.map((entry) => stepLabel(entry.step)), ...pairs.map((entry) => `${entry.set.name} pairs`)];
+  const tabs = [...all.map((entry) => stepLabel(entry.step)), ...pairs.map((entry) => `${entry.set.name} pairs`), ...parity.map(() => "Parity")];
   const current = Math.min(tab, tabs.length - 1);
   const onPairs = current >= all.length;
+  const onParity = current >= all.length + pairs.length;
 
   return (
     <div className="space-y-3">
@@ -103,17 +112,19 @@ function CaseStatsDetails({ eventId, all, pairs, precision, scheme }: {
             </button>
           ))}
         </div>
-        <label className="ml-auto flex items-center gap-2 text-sm">
+        {!onParity && <label className="ml-auto flex items-center gap-2 text-sm">
           <span className="text-muted">Sort</span>
           {/* Pairs have no order of their own, so "Case" sorts them by most seen. */}
           <select className="select select-sm w-auto" value={onPairs && sort === "case" ? "count" : sort} onChange={(e) => isSort(e.target.value) && setSort(e.target.value)}>
             {SORT_ORDER.filter((key) => !onPairs || key !== "case").map((key) => <option key={key} value={key}>{SORTS[key].label}</option>)}
           </select>
-        </label>
+        </label>}
       </div>
       {!onPairs
         ? <StepDetails eventId={eventId} {...all[current]} sort={sort} precision={precision} scheme={scheme} />
-        : <PairDetails eventId={eventId} {...pairs[current - all.length]} sort={sort === "case" ? "count" : sort} precision={precision} />}
+        : !onParity
+          ? <PairDetails eventId={eventId} {...pairs[current - all.length]} sort={sort === "case" ? "count" : sort} precision={precision} />
+          : <ParityDetails eventId={eventId} {...parity[current - all.length - pairs.length]} precision={precision} />}
     </div>
   );
 }
@@ -207,6 +218,48 @@ function PairDetails({ eventId, set, stats, sort, precision }: { eventId: string
             </tbody>
           </table>
         </div>
+      )}
+    </>
+  );
+}
+
+/**
+ * How often the puzzle had parity, worked out from the two layers' cases
+ * (whether CSP was traced, mistraced or not done doesn't matter: the PBL
+ * shows what the puzzle had).
+ */
+function ParityDetails({ eventId, set, stats, precision }: { eventId: string; set: CaseSet; stats: ParityStats; precision: Precision }) {
+  const rows = [{ label: "Parity", count: stats.parity }, { label: "No parity", count: stats.noParity }];
+  return (
+    <>
+      <p className="text-xs text-muted">
+        {stats.tagged} {stats.tagged === 1 ? "solve has" : "solves have"} both layers’ {set.name} cases tagged, which say whether the puzzle had parity
+        (one layer’s case has parity and the other’s doesn’t). A random cube shape has it half the time; tracing CSP is what brings that down.
+        Times are whole solves, without DNFs.
+      </p>
+      {stats.tagged > 0 && (
+        <table className="table table-xs">
+          <thead>
+            <tr>
+              <th scope="col"><span className="sr-only">Parity</span></th>
+              <th scope="col" className="text-right">Solves</th>
+              <th scope="col" className="text-right">Share</th>
+              <th scope="col" className="text-right">At random</th>
+              <th scope="col" className="text-right">Mean (whole solve)</th>
+            </tr>
+          </thead>
+          <tbody className="timer-digits">
+            {rows.map(({ label, count }) => (
+              <tr key={label}>
+                <td className="font-sans">{label}</td>
+                <td className="text-right">{count.count}</td>
+                <td className="text-right">{percent(count.count / stats.tagged)}</td>
+                <td className="text-right text-muted">50%</td>
+                <td className="text-right">{formatMean(eventId, count.meanMs, precision)}{count.dnfs > 0 && <span className="text-muted"> ({count.dnfs} DNF)</span>}</td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
       )}
     </>
   );

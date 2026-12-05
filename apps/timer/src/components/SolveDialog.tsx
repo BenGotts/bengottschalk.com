@@ -15,7 +15,7 @@ import { formatDateTime, formatDay, formatSolveWithPoints, multiPointsText } fro
 import Modal from "./Modal";
 import type { ColorScheme } from "@/lib/colorSchemes";
 import ScrambleImage from "./ScrambleImage";
-import { CASE_SETS, caseDef, caseFor, caseSetsLabel, caseStepsFor, withCase, type CaseStep } from "@bengottschalk/timer-core/cases/sets";
+import { CASE_SETS, caseDef, caseFor, caseSetsLabel, caseStepsFor, pairedSets, withCaseChecked, type CaseStep, type SolveCase } from "@bengottschalk/timer-core/cases/sets";
 import CasePicker from "./CasePicker";
 import CasePicture from "./CasePicture";
 
@@ -252,16 +252,30 @@ function SolveDetails({ solve, onClose, precision, sotdByEventDay, sotdEnabled, 
 
 /**
  * The solve's cases (on events that have them, or any solve already
- * tagged): each step's case, with a picker to add or change it.
+ * tagged): each step's case, with a picker to add or change it, and for
+ * Square-1 whether the PBL cases mean parity. A change that can't go with
+ * the other layer's case clears that one, and says so.
  */
 function SolveCases({ solve, editable, scheme }: { solve: Solve; editable: boolean; scheme: ColorScheme }) {
   const [picking, setPicking] = useState<CaseStep | null>(null);
+  const [cleared, setCleared] = useState<{ entry: SolveCase; because: string } | null>(null);
   const eventSteps = caseStepsFor(solve.eventId);
   // Steps from the event, plus any the solve has that the event doesn't ask for (tagged elsewhere, or by a newer timer).
   const extra = (solve.cases ?? []).filter((entry) => entry.set in CASE_SETS && !eventSteps.some((step) => step.set === entry.set && step.layer === entry.layer));
   const steps: CaseStep[] = [...eventSteps, ...extra.map((entry) => ({ set: entry.set, ...(entry.layer ? { layer: entry.layer } : {}) }))];
   if (steps.length === 0) return null;
-  const save = (step: CaseStep, key: string | null) => void updateSolve(solve.id, { cases: withCase(solve.cases, step, key) });
+  const save = (step: CaseStep, key: string | null) => {
+    const next = withCaseChecked(solve.cases, step, key);
+    setCleared(next.cleared && key !== null ? { entry: next.cleared, because: key } : null);
+    void updateSolve(solve.id, { cases: next.cases });
+  };
+  // Parity, from both PBL layers' cases.
+  const parity = pairedSets(steps).flatMap((set) => {
+    const top = caseFor(solve.cases, { set: set.id, layer: "top" });
+    const bottom = caseFor(solve.cases, { set: set.id, layer: "bottom" });
+    const has = top && bottom ? set.parity?.(top.case, bottom.case) : null;
+    return has === null || has === undefined ? [] : [{ set, has }];
+  });
 
   return (
     <div>
@@ -294,7 +308,19 @@ function SolveCases({ solve, editable, scheme }: { solve: Solve; editable: boole
               </li>
             );
           })}
+          {parity.map(({ set, has }) => (
+            <li key={`${set.id}-parity`} className="flex items-center gap-2 text-sm">
+              <span className="w-20 text-muted">Parity</span>
+              <span className="size-9" />
+              <span className="grow">{has ? "Yes" : "No"} <span className="text-muted">· from the {set.name} cases</span></span>
+            </li>
+          ))}
         </ul>
+      )}
+      {cleared && !picking && (
+        <output className="mt-1 block text-xs text-warning">
+          Cleared {CASE_SETS[cleared.entry.set].name} {cleared.entry.layer} ({cleared.entry.case}): it can’t go with {cleared.because}.
+        </output>
       )}
     </div>
   );

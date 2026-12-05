@@ -2,7 +2,7 @@
 
 import { Fragment, useEffect, useRef, useState } from "react";
 import { FaXmark } from "react-icons/fa6";
-import { CASE_SETS, caseFor, matchTyped, type CaseStep, type SolveCase } from "@bengottschalk/timer-core/cases/sets";
+import { allowedCases, CASE_SETS, caseFor, matchTyped, type CaseStep, type SolveCase } from "@bengottschalk/timer-core/cases/sets";
 import type { ColorScheme } from "@/lib/colorSchemes";
 import { isTextEntry } from "@/lib/useTimer";
 import CasePicture from "./CasePicture";
@@ -27,21 +27,29 @@ const blur = (e: React.MouseEvent<HTMLButtonElement>) => e.currentTarget.blur();
 
 /**
  * Picks a solve's cases, a set (and layer) at a time: a grid of case
- * pictures by group, or typed (an OLL's number, a PLL's or PBL's name, an
- * OBL's; "0" for a skip), Enter to pick what's typed or go on without one,
- * Escape to close.
+ * pictures by group, or typed (an OLL's number, a PLL's or PBL's name, a
+ * PBL's 3×3 name, an OBL's; "0" for a skip), Enter to pick what's typed or
+ * go on without one, Escape to close. Only cases that go with the other
+ * layer's are offered (Square-1's OBL: an L top leaves L and line), and when
+ * just one does it's picked already (still as a manual pick, and changeable).
  * It never takes the space bar, so the timer can start the next solve.
  */
 export default function CasePicker({ steps, cases, scheme, onPick, onClose, inDialog = false }: Props) {
   const [index, setIndex] = useState(0);
   const [typed, setTyped] = useState("");
+  // Every case, not just the ones that go with the other layer's (to fix that one: picking one clears it).
+  const [showAll, setShowAll] = useState(false);
   const step = steps[index];
   const set = step ? CASE_SETS[step.set] : null;
   const picked = step ? caseFor(cases, step)?.case : undefined;
-  const match = set ? matchTyped(set, typed) : null;
+  const fits = step ? allowedCases(cases, step) : null;
+  const allowed = showAll ? null : fits;
+  const match = set ? matchTyped(set, typed, allowed) : null;
+  const onlyOne = allowed?.length === 1 ? allowed[0].key : null;
 
   const next = () => {
     setTyped("");
+    setShowAll(false);
     if (index + 1 >= steps.length) onClose();
     else setIndex(index + 1);
   };
@@ -52,16 +60,27 @@ export default function CasePicker({ steps, cases, scheme, onPick, onClose, inDi
   };
 
   // The latest of everything the key handler needs, so it's bound once.
-  const latest = useRef({ set, typed, match, pick, next, onClose });
+  const latest = useRef({ set, allowed, typed, match, pick, next, onClose });
   useEffect(() => {
-    latest.current = { set, typed, match, pick, next, onClose };
+    latest.current = { set, allowed, typed, match, pick, next, onClose };
   });
+
+  // The one case that can go with the other layer's: picked already, but the step still shows so it can be seen.
+  // Once per step and case, not again while the save is on its way.
+  const preselect = step && onlyOne !== null && picked === undefined ? onlyOne : null;
+  const preselected = useRef<string | null>(null);
+  useEffect(() => {
+    const id = step && preselect !== null ? `${index}/${step.set}/${step.layer ?? ""}/${preselect}` : null;
+    if (!step || preselect === null || preselected.current === id) return;
+    preselected.current = id;
+    onPick(step, preselect);
+  }, [index, step, preselect, onPick]);
 
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
       if (e.ctrlKey || e.metaKey || e.altKey || e.repeat || isTextEntry(e.target)) return;
       if (!inDialog && document.querySelector("dialog[open]")) return;
-      const { set: current, typed: text, match: matched, pick: choose, next: skip, onClose: close } = latest.current;
+      const { set: current, allowed: only, typed: text, match: matched, pick: choose, next: skip, onClose: close } = latest.current;
       if (!current) return;
       if (e.key === "Escape") {
         // In a dialog, Escape closes the dialog itself.
@@ -79,7 +98,7 @@ export default function CasePicker({ steps, cases, scheme, onPick, onClose, inDi
         e.preventDefault();
         // What's typed so far plus this key, or (when that names nothing) this key on its own.
         for (const attempt of [text + e.key, e.key]) {
-          const found = matchTyped(current, attempt);
+          const found = matchTyped(current, attempt, only);
           if (found.candidates.length === 0) continue;
           // Picked as soon as nothing longer could follow (OLL 6, PLL T); otherwise wait for more, or Enter.
           if (found.exact && found.candidates.length === 1) choose(found.exact.key);
@@ -95,6 +114,8 @@ export default function CasePicker({ steps, cases, scheme, onPick, onClose, inDi
 
   if (!step || !set) return null;
   const hint = match && match.candidates.length > 0 ? new Set(match.candidates.map((c) => c.key)) : null;
+  const offered = allowed ? new Set(allowed.map((c) => c.key)) : null;
+  const other = step.layer && fits ? caseFor(cases, { set: step.set, layer: step.layer === "top" ? "bottom" : "top" }) : undefined;
 
   return (
     <div className="flex min-h-0 flex-col gap-2" data-testid="case-picker">
@@ -114,9 +135,20 @@ export default function CasePicker({ steps, cases, scheme, onPick, onClose, inDi
           </button>
         )}
       </div>
+      {other && (
+        <p className="shrink-0 text-xs text-muted">
+          {showAll
+            ? <>Cases that can’t go with {other.case === "oriented" ? "an oriented" : other.case} on the {other.layer} are dimmed; picking one clears the {other.layer}.</>
+            : <>Only the {fits!.length === 1 ? "case" : `${fits!.length} cases`} that can go with {other.case === "oriented" ? "an oriented" : other.case} on the {other.layer}.</>}
+          {" "}
+          <button type="button" className="link" onClick={(e) => { blur(e); setShowAll(!showAll); setTyped(""); }}>
+            {showAll ? "Show only those" : "Show all"}
+          </button>
+        </p>
+      )}
       <div className="min-h-0 overflow-y-auto overscroll-contain pr-1">
         {set.groups.map((group) => {
-          const inGroup = set.cases.filter((c) => c.group === group.id);
+          const inGroup = set.cases.filter((c) => c.group === group.id && (!offered || offered.has(c.key)));
           if (inGroup.length === 0) return null;
           return (
             <Fragment key={group.id}>
@@ -124,7 +156,7 @@ export default function CasePicker({ steps, cases, scheme, onPick, onClose, inDi
               <div className="flex flex-wrap gap-1">
                 {inGroup.map((def) => {
                   const chosen = picked === def.key;
-                  const dim = hint !== null && !hint.has(def.key);
+                  const dim = (hint !== null && !hint.has(def.key)) || (showAll && fits !== null && !fits.includes(def));
                   return (
                     <button
                       key={def.id}
@@ -135,7 +167,7 @@ export default function CasePicker({ steps, cases, scheme, onPick, onClose, inDi
                       onClick={(e) => { blur(e); pick(def.key); }}
                     >
                       <CasePicture set={set} def={def} layer={step.layer} scheme={scheme} className="size-11" />
-                      <span>{def.group === "skip" ? "Skip" : def.key}</span>
+                      <span>{def.group === "skip" ? "Skip" : def.key}{def.aliases && <span className="text-muted"> {def.aliases[0]}</span>}</span>
                     </button>
                   );
                 })}

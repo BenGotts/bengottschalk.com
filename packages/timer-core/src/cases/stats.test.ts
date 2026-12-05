@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import type { Solve } from "../solve";
 import { CASE_SETS, withCase } from "./sets";
-import { casePairStats, caseSetStats } from "./stats";
+import { casePairStats, caseSetStats, parityStats } from "./stats";
 
 const solve = (timeMs: number, oll: string | null, pll: string | null, penalty: Solve["penalty"] = "none"): Solve => ({
   id: String(Math.random()), eventId: "333", sessionId: "main-333", timeMs, penalty, scramble: "", comment: "",
@@ -72,5 +72,20 @@ describe("Square-1 pair stats", () => {
     expect(pbl.pairs[0].frequency).toBeCloseTo(2 / 3);
     // Per layer still works as for any set.
     expect(caseSetStats(solves, CASE_SETS["sq1-pbl"], "top").cases.find((c) => c.case.key === "Jm")?.count).toBe(2);
+  });
+
+  it("counts parity from the two PBL layers, whatever CSP did", () => {
+    const parity = parityStats([
+      ...solves,
+      sq1(20_000, null, ["Adj", "-"]),
+      { ...sq1(30_000, null, ["Jm", "W"]), penalty: "dnf" },
+    ], CASE_SETS["sq1-pbl"]);
+    // Rr/Gor twice and Jm/Al: no parity. Adj/- and Jm/W: parity (one a DNF).
+    expect(parity).toEqual({
+      tagged: 5, rate: 2 / 5,
+      parity: { count: 2, meanMs: 20_000, dnfs: 1 },
+      noParity: { count: 3, meanMs: 12_000, dnfs: 0 },
+    });
+    expect(parityStats([], CASE_SETS["sq1-pbl"]).rate).toBeNull();
   });
 });

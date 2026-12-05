@@ -10,7 +10,7 @@ import { solveValue, type Solve, type TimingMethod } from "@bengottschalk/timer-
 import { DEFAULT_AVERAGES, isNewBest, rollingAverages, uniqueSpecs, updateRolling, updateStats, type AverageSpec, type RollingState, type StatsState } from "@bengottschalk/timer-core/stats";
 import { localDate, sotdByEventDay, sotdKey, sotdReplaceQuestion, type SotdDetails, type SotdMark } from "@bengottschalk/timer-core/sotd";
 import type { ParsedTime } from "@bengottschalk/timer-core/time";
-import { caseStepsFor, withCase, type CaseStep } from "@bengottschalk/timer-core/cases/sets";
+import { caseStepsFor, withCaseChecked, type CaseStep } from "@bengottschalk/timer-core/cases/sets";
 import { TIMER_NAME, WCA_ID as OWNER_WCA_ID } from "@bengottschalk/content/site";
 import { confirmSolveDeletion } from "@/lib/confirm";
 import { useCarriedMemo, updateFiltered, updateMapped, type Mapped } from "@/lib/carry";
@@ -414,7 +414,8 @@ export default function TimerApp({ authEnabled }: { authEnabled: boolean }) {
   const closeCasePrompt = useCallback(() => setCasePromptId(null), []);
   const pickCase = useCallback((step: CaseStep, key: string | null) => {
     if (!casePromptSolve) return;
-    void updateSolve(casePromptSolve.id, { cases: withCase(casePromptSolve.cases, step, key) });
+    // A pick that can't go with the other layer's case clears that one (the picker only offers ones that can).
+    void updateSolve(casePromptSolve.id, { cases: withCaseChecked(casePromptSolve.cases, step, key).cases });
   }, [casePromptSolve]);
   // Clock can be shown as 7-simul in the solver's pin order. The WCA scramble (the same position) is still what's
   // saved and sent to a phone; the picture shows the side facing the solver when their 7-simul scramble is done.

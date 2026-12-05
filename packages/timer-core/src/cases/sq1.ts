@@ -224,6 +224,21 @@ export function pblCaseLayer(key: string, layer: Sq1Layer): number[] | null {
 /** A PBL's name from its two layers, Makanaming style: top/bottom, e.g. `Jm/Al`. */
 export const pblName = (top: string, bottom: string): string => `${top}/${bottom}`;
 
+/**
+ * Whether a puzzle whose top and bottom layers are these PBL cases has
+ * parity (null if either isn't a case): the top's parity XOR the bottom's.
+ * That's the whole puzzle's parity (its 8 corners' and 8 edges' orders
+ * together, against solved), which no move that stays in cube shape changes
+ * and which the middle layer has nothing to do with; sq1.test.ts checks this
+ * on the puzzle model. So it's known from the two picks alone, whether CSP
+ * was traced (or mistraced) or not.
+ */
+export function pblParity(top: string, bottom: string): boolean | null {
+  const a = pblCase(top);
+  const b = pblCase(bottom);
+  return a && b ? a.parity !== b.parity : null;
+}
+
 // ---------------------------------------------------------------------------
 // OBL
 
@@ -502,11 +517,13 @@ export const SQ1_PBL_SET: CaseSet = {
     key: c.key,
     name: c.key === "-" ? "Solved (-)" : c.key,
     ...(c.pll && c.pll !== "solved" ? { nickname: `3×3 ${c.pll}` } : {}),
+    ...(c.pll && c.pll !== "solved" && c.pll !== c.key ? { aliases: [c.pll] } : {}),
     group: c.key === "-" ? "skip" : `${c.group.toLowerCase()}${c.parity ? "-parity" : ""}`,
     probability: pblProbability(c.key),
     alg: "",
   })),
   pair: (top, bottom) => (pblCase(top) && pblCase(bottom) ? { name: pblName(top, bottom), probability: pblProbability(top) * pblProbability(bottom) } : null),
+  parity: pblParity,
 };
 
 export const SQ1_OBL_SET: CaseSet = {
@@ -514,7 +531,7 @@ export const SQ1_OBL_SET: CaseSet = {
   name: "OBL",
   puzzle: "square1",
   picture: "orientation",
-  typeHint: "kite",
+  typeHint: "lkite",
   groups: SQ1_OBL_GROUPS,
   cases: OBL_CASES.map((c): CaseDef => ({
     id: sq1CaseId("sq1-obl", c.key),

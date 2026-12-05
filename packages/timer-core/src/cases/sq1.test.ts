@@ -1,8 +1,8 @@
 import { describe, expect, it } from "vitest";
-import { square1State } from "../square1";
+import { isEdgeWedge, layerPieces, solvedSquare1, square1State, type Square1State } from "../square1";
 import {
   OBL_CASES, oblCaseLayer, oblCaseOfLayer, oblCaseOfPattern, oblPair, oblPatternOfLayer,
-  PBL_CASES, pblCase, pblCaseLayer, pblCaseOfLayer, SQ1_OBL_SET, SQ1_PBL_SET, topLayerFromSides,
+  PBL_CASES, pblCase, pblCaseLayer, pblCaseOfLayer, pblParity, SQ1_OBL_SET, SQ1_PBL_SET, topLayerFromSides,
 } from "./sq1";
 
 /** Every arrangement of a list. */
@@ -253,5 +253,138 @@ describe("Square-1 case probabilities", () => {
     }
     // The skip: each layer all one color, 2 ways in 70 × 70.
     expect(SQ1_OBL_SET.pair!("oriented", "oriented")!.probability).toBeCloseTo(2 / 4900, 12);
+  });
+});
+
+// The parity PBL counts, checked on the puzzle model (square1.ts): a puzzle in
+// cube shape has parity when the order of its 8 corners and the order of its 8
+// edges (every place on both layers, against solved) aren't both even or both
+// odd. Reading each layer from a different corner turns 4 corners and 4 edges
+// around at once, which changes neither answer, so this is well defined.
+describe("Square-1 parity", () => {
+  /** Whether a wedge starts a piece: an edge, or a corner's first half (see square1.ts). */
+  const startsPiece = (wedge: number) => isEdgeWedge(wedge) || (wedge < 12 ? wedge % 3 === 0 : wedge % 3 === 1);
+  /** Whether "/" can be done: no corner across the cut, which runs through slots 0 and 6 of each layer. */
+  const sliceable = (state: Square1State) => [state.top[0], state.top[6], state.bottom[0], state.bottom[6]].every(startsPiece);
+  /** A layer's pieces (first wedges) clockwise from its first corner, or null if it isn't in cube shape. */
+  const squarePieces = (layer: number[]) => {
+    const pieces = layerPieces(layer);
+    if (pieces.length !== 8) return null;
+    const start = pieces.findIndex((p) => p.wedges.length === 2);
+    const ordered = [...pieces.slice(start), ...pieces.slice(0, start)];
+    return ordered.every((p, i) => p.wedges.length === (i % 2 === 0 ? 2 : 1)) ? ordered.map((p) => p.wedges[0]) : null;
+  };
+  const SOLVED = solvedSquare1();
+  const solvedOrder = [...squarePieces(SOLVED.top)!, ...squarePieces(SOLVED.bottom)!];
+  const evens = <T,>(list: T[]) => list.filter((_, i) => i % 2 === 0);
+  const odds = <T,>(list: T[]) => list.filter((_, i) => i % 2 === 1);
+  /** The whole puzzle's parity, or null if it isn't in cube shape. */
+  const pieceParity = (state: Square1State): boolean | null => {
+    const top = squarePieces(state.top);
+    const bottom = squarePieces(state.bottom);
+    if (!top || !bottom) return null;
+    const order = [...top, ...bottom];
+    const corners = evens(order).map((w) => evens(solvedOrder).indexOf(w));
+    const edges = odds(order).map((w) => odds(solvedOrder).indexOf(w));
+    return odd(corners) !== odd(edges);
+  };
+  const turn = (layer: number[], amount: number) => layer.map((_, i) => layer[(((i - amount) % 12) + 12) % 12]);
+  // "/" as square1State does it.
+  const slash = (s: Square1State): Square1State => ({
+    top: [...s.top.slice(0, 6), ...s.bottom.slice(0, 6)],
+    bottom: [...s.top.slice(6), ...s.bottom.slice(6)],
+    middleFlipped: !s.middleFlipped,
+  });
+  /** Every (top, bottom) turn of a position, then "/", where "/" can be done. */
+  const nextPositions = (state: Square1State) => {
+    const out: Square1State[] = [];
+    for (let a = 0; a < 12; a++) for (let b = 0; b < 12; b++) {
+      const turned = { ...state, top: turn(state.top, a), bottom: turn(state.bottom, b) };
+      if (sliceable(turned)) out.push(slash(turned));
+    }
+    return out;
+  };
+  // A seeded random walk, so the test is the same each run.
+  let seed = 12345;
+  const random = (n: number) => {
+    // xorshift32, in 32-bit integers (a plain multiply loses its low bits past 2^53).
+    seed ^= seed << 13;
+    seed ^= seed >>> 17;
+    seed ^= seed << 5;
+    return (seed >>> 0) % n;
+  };
+
+  it("matches square1State on a real scramble's slashes", () => {
+    const state = square1State("(1,0)/(2,-1)/(0,3)/")!;
+    expect(sliceable(square1State("(1,0)")!)).toBe(true);
+    expect(sliceable(square1State("(2,0)")!)).toBe(false);
+    expect(state.middleFlipped).toBe(true);
+  });
+
+  it("no move that keeps cube shape changes it, whether or not the middle layer flips", () => {
+    let state = SOLVED;
+    const seen = new Set<string>();
+    let moves = 0;
+    for (let step = 0; step < 3000; step++) {
+      const before = pieceParity(state)!;
+      // Every cube-shape-to-cube-shape "/" from here (with the layers turned any way, 1/12 off included), all checked.
+      const stay = nextPositions(state).filter((next) => pieceParity(next) !== null);
+      expect(stay.length).toBeGreaterThan(0);
+      for (const next of stay) expect(pieceParity(next)).toBe(before);
+      moves += stay.length;
+      state = stay[random(stay.length)];
+      seen.add(`${pieceParity(state)}/${state.middleFlipped}`);
+    }
+    expect(moves).toBeGreaterThan(10_000);
+    // The middle ends up both ways, the parity never moves from solved's.
+    expect([...seen].toSorted()).toEqual(["false/false", "false/true"]);
+  });
+
+  it("can be either after leaving cube shape (what CSP is for), with the middle layer either way", () => {
+    let state = SOLVED;
+    const seen = new Set<string>();
+    for (let step = 0; step < 100_000 && seen.size < 4; step++) {
+      const moves = nextPositions(state);
+      state = moves[random(moves.length)];
+      const parity = pieceParity(state);
+      if (parity !== null) seen.add(`${parity}/${state.middleFlipped}`);
+    }
+    expect([...seen].toSorted()).toEqual(["false/false", "false/true", "true/false", "true/true"]);
+  });
+
+  it("is the top layer's PBL parity XOR the bottom's, every case against every case", () => {
+    const orders4 = permutations([0, 1, 2, 3]);
+    /** The same arrangement as topLayer's, on the bottom with the bottom's pieces. */
+    const bottomLayer = (corners: number[], edges: number[]) => {
+      const out: number[] = [];
+      topLayer(corners, edges).forEach((wedge, slot) => { out[(slot + 7) % 12] = 12 + ((wedge + 7) % 12); });
+      return out;
+    };
+    const solvedBottom = bottomLayer([0, 1, 2, 3], [0, 1, 2, 3]);
+    expect(solvedBottom).toEqual(SOLVED.bottom);
+    // One layer for each PBL case on each side, found among all 576 orders.
+    const byCase = (make: (c: number[], e: number[]) => number[]) => {
+      const found = new Map<string, number[]>();
+      for (const c of orders4) for (const e of orders4) {
+        const layer = make(c, e);
+        found.set(pblCaseOfLayer(layer)!.key, layer);
+      }
+      return found;
+    };
+    const tops = byCase(topLayer);
+    const bottoms = byCase(bottomLayer);
+    expect(tops.size).toBe(44);
+    expect(bottoms.size).toBe(44);
+    let checked = 0;
+    for (const [topKey, top] of tops) for (const [bottomKey, bottom] of bottoms) {
+      // Each layer turned any way (by whole pieces or 1/12 off, still cube shape), the middle either way.
+      const state = { top: turn(top, random(12)), bottom: turn(bottom, random(12)), middleFlipped: random(2) === 1 };
+      const parity = pieceParity(state)!;
+      expect(parity).toBe(pblCase(topKey)!.parity !== pblCase(bottomKey)!.parity);
+      expect(pblParity(topKey, bottomKey)).toBe(parity);
+      checked++;
+    }
+    expect(checked).toBe(44 * 44);
+    expect(pblParity("Jm", "nope")).toBeNull();
   });
 });
