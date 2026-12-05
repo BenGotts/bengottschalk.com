@@ -17,6 +17,7 @@
 // jdsolano02's OBL Trainer (https://jdsolano02.github.io/OBLTrainer/).
 
 import { isEdgeWedge, layerPieces, sideColor, type Square1Color } from "../square1";
+import type { CaseDef, CaseGroup, CasePair, CaseSet } from "./types";
 
 export type Sq1CaseSet = "sq1-obl" | "sq1-pbl";
 export type Sq1Layer = "top" | "bottom";
@@ -243,13 +244,13 @@ export interface OblCase {
 /** OBL layer cases: the OBL Trainer's names, plus `oriented`. */
 export const OBL_CASES: readonly OblCase[] = [
   { key: "oriented", pattern: "UuUuUuUu" },
-  // Edges oriented, corners not
+  // Only corners in the wrong layer
   { key: "1c", pattern: "DdUdDdDd" },
   { key: "cadj", pattern: "DdUdUdDd" },
   { key: "copp", pattern: "DdUdDdUd" },
   { key: "3c", pattern: "DdUdUdUd" },
+  // Only edges in the wrong layer (4e: all the corners one color and all the edges the other)
   { key: "4e", pattern: "UdUdUdUd" },
-  // Corners oriented, edges not
   { key: "3e", pattern: "DdDuDuDu" },
   { key: "line", pattern: "DdDuDdDu" },
   { key: "L", pattern: "DdDuDuDd" },
@@ -414,3 +415,119 @@ export function oblPair(top: string, bottom: string): OblPair | null {
   const slicers = SLICERS.get(name);
   return slicers === undefined ? null : { name, slicers };
 }
+
+// ---------------------------------------------------------------------------
+// As case sets (see sets.ts)
+//
+// Probabilities are for a random puzzle in cube shape. PBL: a layer's 4
+// corners and 4 edges are in any of the 24 × 24 orders alike (Square-1 has
+// no rule tying the corners' parity to the edges'), so a case's share is how
+// many of the 576 it covers, and the two layers are independent. OBL: each
+// layer holds 4 of the 8 corners and 4 of the 8 edges, any alike: a pattern
+// with k top-colored corners and j top-colored edges comes up C(4,k)·C(4,j)
+// times in 4,900 (70 ways for the corners × 70 for the edges), and a top
+// pattern goes with each bottom pattern holding the rest of the pieces
+// equally often, so each such pair of patterns is 1 in 4,900.
+
+/** Every order of 0…n-1. */
+function orders(n: number): number[][] {
+  if (n === 0) return [[]];
+  return orders(n - 1).flatMap((rest) => Array.from({ length: n }, (_, i) => [...rest.slice(0, i), n - 1, ...rest.slice(i)]));
+}
+
+/** The top layer with these corners and edges (0–3 each, in slot order) in its four places. */
+function topLayerOf(corners: readonly number[], edges: readonly number[]): number[] {
+  return corners.flatMap((corner, i) => [3 * corner, 3 * corner + 1, 3 * edges[i] + 2]);
+}
+
+/** Each PBL case's share of the 576 orders of a layer. */
+const PBL_SHARES = new Map<string, number>();
+for (const corners of orders(4)) {
+  for (const edges of orders(4)) {
+    const found = pblCaseOfLayer(topLayerOf(corners, edges))!;
+    PBL_SHARES.set(found.key, (PBL_SHARES.get(found.key) ?? 0) + 1 / 576);
+  }
+}
+const pblProbability = (key: string) => PBL_SHARES.get(key) ?? 0;
+
+/** Every orientation pattern of a layer, clockwise from a corner, with its case and how many top-colored corners and edges it has. */
+const ALL_PATTERNS = Array.from({ length: 256 }, (_, bits) => {
+  const pattern = Array.from({ length: 8 }, (_, i) => ((bits >> i) & 1 ? "U" : "D")[i % 2 === 0 ? "toUpperCase" : "toLowerCase"]()).join("");
+  return { key: oblCaseOfPattern(pattern)!.key, corners: pattern.split("U").length - 1, edges: pattern.split("u").length - 1 };
+});
+const CHOOSE_4 = [1, 4, 6, 4, 1];
+
+/** Each OBL layer case's and pair's share of random puzzles. */
+const OBL_LAYER_SHARES = new Map<string, number>();
+const OBL_PAIR_SHARES = new Map<string, number>();
+for (const top of ALL_PATTERNS) {
+  OBL_LAYER_SHARES.set(top.key, (OBL_LAYER_SHARES.get(top.key) ?? 0) + (CHOOSE_4[top.corners] * CHOOSE_4[top.edges]) / 4900);
+  for (const bottom of ALL_PATTERNS) {
+    if (top.corners + bottom.corners !== 4 || top.edges + bottom.edges !== 4) continue;
+    const name = oblPair(top.key, bottom.key)!.name;
+    OBL_PAIR_SHARES.set(name, (OBL_PAIR_SHARES.get(name) ?? 0) + 1 / 4900);
+  }
+}
+
+export const SQ1_PBL_GROUPS: readonly CaseGroup[] = [
+  { id: "skip", name: "Solved" },
+  { id: "ep", name: "Corners solved" },
+  { id: "ep-parity", name: "Corners solved, parity" },
+  { id: "adj", name: "Adjacent corner swap" },
+  { id: "adj-parity", name: "Adjacent corner swap, parity" },
+  { id: "diag", name: "Diagonal corner swap" },
+  { id: "diag-parity", name: "Diagonal corner swap, parity" },
+];
+
+export const SQ1_OBL_GROUPS: readonly CaseGroup[] = [
+  { id: "skip", name: "Oriented" },
+  { id: "corners", name: "Only corners" },
+  { id: "edges", name: "Only edges" },
+  { id: "both", name: "Corners and edges" },
+];
+
+/** An OBL case's group (see the comments in OBL_CASES). */
+const oblGroup = (key: string) =>
+  key === "oriented" ? "skip" : ["1c", "cadj", "copp", "3c"].includes(key) ? "corners" : ["4e", "3e", "line", "L", "1e"].includes(key) ? "edges" : "both";
+
+export const SQ1_PBL_SET: CaseSet = {
+  id: "sq1-pbl",
+  name: "PBL",
+  puzzle: "square1",
+  picture: "permutation",
+  typeHint: "Jm",
+  groups: SQ1_PBL_GROUPS,
+  cases: PBL_CASES.map((c): CaseDef => ({
+    id: sq1CaseId("sq1-pbl", c.key),
+    key: c.key,
+    name: c.key === "-" ? "Solved (-)" : c.key,
+    ...(c.pll && c.pll !== "solved" ? { nickname: `3×3 ${c.pll}` } : {}),
+    group: c.key === "-" ? "skip" : `${c.group.toLowerCase()}${c.parity ? "-parity" : ""}`,
+    probability: pblProbability(c.key),
+    alg: "",
+  })),
+  pair: (top, bottom) => (pblCase(top) && pblCase(bottom) ? { name: pblName(top, bottom), probability: pblProbability(top) * pblProbability(bottom) } : null),
+};
+
+export const SQ1_OBL_SET: CaseSet = {
+  id: "sq1-obl",
+  name: "OBL",
+  puzzle: "square1",
+  picture: "orientation",
+  typeHint: "kite",
+  groups: SQ1_OBL_GROUPS,
+  cases: OBL_CASES.map((c): CaseDef => ({
+    id: sq1CaseId("sq1-obl", c.key),
+    key: c.key,
+    name: c.key === "oriented" ? "Oriented" : c.key,
+    group: oblGroup(c.key),
+    probability: OBL_LAYER_SHARES.get(c.key) ?? 0,
+    alg: "",
+  })),
+  pair: (top, bottom): CasePair | null => {
+    const pair = oblPair(top, bottom);
+    if (!pair) return null;
+    const note = pair.slicers > 0 ? { note: `${pair.slicers} ${pair.slicers === 1 ? "slicer" : "slicers"}` } : {};
+    return { name: pair.name, probability: OBL_PAIR_SHARES.get(pair.name) ?? 0, ...note };
+  },
+};

@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import type { Solve } from "../solve";
 import { CASE_SETS, withCase } from "./sets";
-import { caseSetStats } from "./stats";
+import { casePairStats, caseSetStats } from "./stats";
 
 const solve = (timeMs: number, oll: string | null, pll: string | null, penalty: Solve["penalty"] = "none"): Solve => ({
   id: String(Math.random()), eventId: "333", sessionId: "main-333", timeMs, penalty, scramble: "", comment: "",
@@ -44,5 +44,33 @@ describe("case stats", () => {
     const none = caseSetStats([], CASE_SETS.pll);
     expect(none).toMatchObject({ tagged: 0 });
     expect(none.unseen).toHaveLength(22);
+  });
+});
+
+describe("Square-1 pair stats", () => {
+  const sq1 = (timeMs: number, obl: [string, string] | null, pbl: [string, string | null]): Solve => {
+    let cases = withCase(null, { set: "sq1-pbl", layer: "top" }, pbl[0]);
+    cases = withCase(cases, { set: "sq1-pbl", layer: "bottom" }, pbl[1]);
+    if (obl) cases = withCase(withCase(cases, { set: "sq1-obl", layer: "top" }, obl[0]), { set: "sq1-obl", layer: "bottom" }, obl[1]);
+    return { ...solve(timeMs, null, null), eventId: "sq1", cases };
+  };
+  const solves = [
+    sq1(10_000, ["left kite", "right cut"], ["Rr", "Gor"]),
+    sq1(12_000, ["right kite", "left cut"], ["Rr", "Gor"]),
+    sq1(14_000, ["left kite", "left cut"], ["Jm", "Al"]),
+    sq1(9_000, null, ["Jm", null]),
+  ];
+
+  it("groups by the pair the two layers make, from solves with both tagged", () => {
+    const obl = casePairStats(solves, CASE_SETS["sq1-obl"]);
+    expect(obl.tagged).toBe(3);
+    expect(obl.pairs.map((p) => [p.pair.name, p.count, p.meanMs])).toEqual([["bad kite/cut", 2, 11_000], ["good kite/cut", 1, 14_000]]);
+    expect(obl.pairs[0].pair.note).toBe("6 slicers");
+    const pbl = casePairStats(solves, CASE_SETS["sq1-pbl"]);
+    expect(pbl.tagged).toBe(3);
+    expect(pbl.pairs.map((p) => [p.pair.name, p.count])).toEqual([["Rr/Gor", 2], ["Jm/Al", 1]]);
+    expect(pbl.pairs[0].frequency).toBeCloseTo(2 / 3);
+    // Per layer still works as for any set.
+    expect(caseSetStats(solves, CASE_SETS["sq1-pbl"], "top").cases.find((c) => c.case.key === "Jm")?.count).toBe(2);
   });
 });

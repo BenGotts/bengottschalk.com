@@ -2,7 +2,7 @@ import { describe, expect, it } from "vitest";
 import { square1State } from "../square1";
 import {
   OBL_CASES, oblCaseLayer, oblCaseOfLayer, oblCaseOfPattern, oblPair, oblPatternOfLayer,
-  PBL_CASES, pblCase, pblCaseLayer, pblCaseOfLayer, topLayerFromSides,
+  PBL_CASES, pblCase, pblCaseLayer, pblCaseOfLayer, SQ1_OBL_SET, SQ1_PBL_SET, topLayerFromSides,
 } from "./sq1";
 
 /** Every arrangement of a list. */
@@ -195,5 +195,63 @@ describe("Square-1 OBL cases", () => {
     expect(oblPair("shell", "left yoshi")).toEqual({ name: "yoshi/shell", slicers: 3 });
     expect(oblPair("white T", "left kite")).toEqual({ name: "kite/T", slicers: 4 });
     expect(oblPair("oriented", "oriented")).toEqual({ name: "skip", slicers: 0 });
+  });
+});
+
+describe("Square-1 case probabilities", () => {
+  const sum = (values: number[]) => values.reduce((a, b) => a + b, 0);
+
+  it("PBL: each case's share of the 576 orders of a layer", () => {
+    const counts = new Map<string, number>();
+    for (const corners of permutations([0, 1, 2, 3])) {
+      for (const edges of permutations([0, 1, 2, 3])) {
+        const key = pblCaseOfLayer(topLayer(corners, edges))!.key;
+        counts.set(key, (counts.get(key) ?? 0) + 1);
+      }
+    }
+    for (const def of SQ1_PBL_SET.cases) expect(def.probability, def.key).toBeCloseTo(counts.get(def.key)! / 576, 12);
+    expect(sum(SQ1_PBL_SET.cases.map((c) => c.probability))).toBeCloseTo(1, 12);
+    // As on a 3×3, where a PLL's share of 288 is twice its share here: 1/18 → 1/36, H 1/72 → 1/144.
+    expect(SQ1_PBL_SET.cases.find((c) => c.key === "Ja")!.probability).toBeCloseTo(1 / 36, 12);
+    expect(SQ1_PBL_SET.cases.find((c) => c.key === "H")!.probability).toBeCloseTo(1 / 144, 12);
+    expect(SQ1_PBL_SET.cases.find((c) => c.key === "-")!.probability).toBeCloseTo(1 / 144, 12);
+    expect(SQ1_PBL_SET.pair!("Jm", "Al")!.probability).toBeCloseTo(1 / 36 / 36, 12);
+  });
+
+  it("OBL: each case's and pair's share, over every way the 8 corners and 8 edges fill the slots", () => {
+    // Corners 0–3 (and edges 0–3) are top pieces. Each of the 8! orders of the corners gives the top's
+    // four corner colors and the bottom's; the same for the edges, independently.
+    const colorsOf = (perm: number[]) => `${perm.slice(0, 4).map((p) => (p < 4 ? "U" : "D")).join("")}|${perm.slice(4).map((p) => (p < 4 ? "U" : "D")).join("")}`;
+    const split = new Map<string, number>();
+    const all = permutations([0, 1, 2, 3, 4, 5, 6, 7]);
+    for (const perm of all) split.set(colorsOf(perm), (split.get(colorsOf(perm)) ?? 0) + 1);
+    const interleave = (corners: string, edges: string) => [...corners].map((c, i) => c + edges[i].toLowerCase()).join("");
+    const layer = new Map<string, number>();
+    const pair = new Map<string, number>();
+    for (const [corners, cornerWays] of split) {
+      for (const [edges, edgeWays] of split) {
+        const [topC, bottomC] = corners.split("|");
+        const [topE, bottomE] = edges.split("|");
+        const share = (cornerWays / all.length) * (edgeWays / all.length);
+        const top = oblCaseOfPattern(interleave(topC, topE))!.key;
+        const bottom = oblCaseOfPattern(interleave(bottomC, bottomE))!.key;
+        layer.set(top, (layer.get(top) ?? 0) + share);
+        const p = SQ1_OBL_SET.pair!(top, bottom)!;
+        pair.set(p.name, (pair.get(p.name) ?? 0) + share);
+      }
+    }
+    for (const def of SQ1_OBL_SET.cases) expect(def.probability, def.key).toBeCloseTo(layer.get(def.key)!, 12);
+    expect(sum(SQ1_OBL_SET.cases.map((c) => c.probability))).toBeCloseTo(1, 12);
+    expect(pair.size).toBe(74);
+    expect(sum([...pair.values()])).toBeCloseTo(1, 12);
+    // Each pair's probability, through a top and bottom that make it.
+    for (const top of OBL_CASES) {
+      for (const bottom of OBL_CASES) {
+        const p = SQ1_OBL_SET.pair!(top.key, bottom.key);
+        if (p) expect(p.probability, p.name).toBeCloseTo(pair.get(p.name)!, 12);
+      }
+    }
+    // The skip: each layer all one color, 2 ways in 70 × 70.
+    expect(SQ1_OBL_SET.pair!("oriented", "oriented")!.probability).toBeCloseTo(2 / 4900, 12);
   });
 });

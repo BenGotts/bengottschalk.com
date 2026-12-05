@@ -1,11 +1,12 @@
-// Last-layer cases a solve can be tagged with (see sets.ts for the sets).
+// Cases a solve can be tagged with (see sets.ts for the sets): the 3×3's
+// last layer, and Square-1's OBL and PBL a layer at a time.
 
 /**
- * A set of cases a solve can be tagged with. OLL and PLL now; ZBLL and
- * Square-1's OBL and PBL are meant to come later, each a new id here (the
- * solve keeps ids as plain strings, so a newer set needs no migration).
+ * A set of cases a solve can be tagged with. ZBLL, say, would be a new id
+ * here (the solve keeps ids as plain strings, so a newer set needs no
+ * migration).
  */
-export type CaseSetId = "oll" | "pll";
+export type CaseSetId = "oll" | "pll" | "sq1-obl" | "sq1-pbl";
 
 /** Which layer a case is on, for puzzles tagged a layer at a time (Square-1's top and bottom). */
 export type CaseLayer = "top" | "bottom";
@@ -39,9 +40,10 @@ export interface CaseDef {
   /** How likely a random last layer is this case. */
   probability: number;
   /**
-   * A common algorithm that solves the case (empty for a skip). The picture
-   * is drawn from its inverse done to a solved cube, so it shows the case
-   * as the algorithm expects it, with the top layer on top.
+   * A common algorithm that solves the case (empty for a skip, and for
+   * Square-1, whose pictures are drawn from cases/sq1.ts). The picture is
+   * drawn from its inverse done to a solved cube, so it shows the case as
+   * the algorithm expects it, with the top layer on top.
    */
   alg: string;
 }
@@ -51,12 +53,28 @@ export interface CaseGroup {
   name: string;
 }
 
+/** The two layers' cases of a solve named together, for sets tagged a layer at a time: "good kite/cut", "Rr/Gor". */
+export interface CasePair {
+  /** What stats group by; also what to call it. */
+  name: string;
+  /** How likely a random puzzle is this pair. */
+  probability: number;
+  /** More about the pair, like "3 slicers". */
+  note?: string;
+}
+
 export interface CaseSet {
   id: CaseSetId;
-  /** "OLL", "PLL". */
+  /** "OLL", "PLL", "OBL", "PBL". */
   name: string;
-  /** What the set's pictures show: OLL only which stickers are the top color, PLL every color. */
+  /** Which puzzle the pictures are of (which picture to draw). */
+  puzzle: "3x3x3" | "square1";
+  /** What the set's pictures show: OLL and OBL only which pieces are which color, PLL and PBL every color. */
   picture: "orientation" | "permutation";
+  /** An example of what to type, for the picker: "27", "Ua". */
+  typeHint: string;
+  /** For sets tagged a layer at a time: the pair a top and a bottom case make, or null if they can't go together. */
+  pair?: (top: string, bottom: string) => CasePair | null;
   /** Groups in the order the picker shows them. */
   groups: readonly CaseGroup[];
   /** Every case: the skip first, then in the usual order (OLL by number, PLL by name). */
