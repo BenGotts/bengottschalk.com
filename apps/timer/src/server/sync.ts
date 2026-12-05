@@ -67,6 +67,16 @@ const solveRecord = z.object({
   // Any short lowercase name, so a method a newer timer adds (new hardware) still syncs.
   // Older versions don't send it: it stays as stored (see KEPT_WHEN_NOT_SENT).
   timing: z.string().regex(/^[a-z][a-z0-9-]{0,39}$/).nullable().optional(),
+  // The last-layer cases it was tagged with. Set ids, keys and sources are
+  // any short names, and unknown fields are kept, so cases a newer timer
+  // adds (ZBLL, Square-1's layers, a smart cube's detected ones) still sync.
+  // Older versions don't send it: it stays as stored (see KEPT_WHEN_NOT_SENT).
+  cases: z.array(z.looseObject({
+    set: z.string().regex(/^[a-z0-9][a-z0-9-]{0,19}$/),
+    case: z.string().regex(/^[A-Za-z0-9][A-Za-z0-9_+-]{0,39}$/),
+    layer: z.enum(["top", "bottom"]).optional(),
+    source: z.string().regex(/^[a-z][a-z0-9-]{0,19}$/),
+  })).max(20).nullable().optional(),
   createdAt: ms,
   updatedAt: ms,
   deletedAt: nullableMs,
@@ -108,9 +118,9 @@ export type TimerSyncResponse = SyncResponse<TimerSession, Solve, SotdMark>;
 /**
  * Columns added after devices were already syncing. An older version of the
  * timer doesn't send them, so an edit from it keeps the stored value instead
- * of clearing it.
+ * of clearing it. (So a device clears a solve's cases by sending [], not null.)
  */
-const KEPT_WHEN_NOT_SENT = new Set(["timing"]);
+const KEPT_WHEN_NOT_SENT = new Set(["timing", "cases"]);
 
 /** `SET col = excluded.col` for every column but the key, plus a new change cursor. */
 export function updateFromExcluded(table: PgTable, keys: string[]): Record<string, SQL> {

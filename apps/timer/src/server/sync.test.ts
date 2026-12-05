@@ -47,12 +47,12 @@ async function signIn(email: string): Promise<Headers> {
 const solve = (id: string, updatedAt: number, overrides: Partial<Solve> = {}): Solve => ({
   id, eventId: "333", sessionId: "main-333", timeMs: 10_000, penalty: "none", scramble: "R U", comment: "",
   startedAt: updatedAt, endedAt: null, source: "home", competition: null, memoMs: null, fmc: null, multi: null,
-  entry: "timer", timing: "keyboard", createdAt: updatedAt, updatedAt, deletedAt: null, ...overrides,
+  entry: "timer", timing: "keyboard", cases: null, createdAt: updatedAt, updatedAt, deletedAt: null, ...overrides,
 });
 
-/** A solve as an older version of the timer sends it: no `timing`. */
+/** A solve as an older version of the timer sends it: no `timing` or `cases`. */
 const olderSolve = (id: string, updatedAt: number, overrides: Partial<Solve> = {}): Solve => {
-  const { timing: _timing, ...rest } = solve(id, updatedAt, overrides);
+  const { timing: _timing, cases: _cases, ...rest } = solve(id, updatedAt, overrides);
   return rest;
 };
 
@@ -160,6 +160,35 @@ describe("POST /api/sync", () => {
     const withTiming = (id: string, timing: string) => JSON.stringify({ cursor: start, changes: { ...empty, solves: [{ ...solve(id, 800), timing }] } });
     expect((await sync(alice, withTiming("t3", "smart-cube-v2"))).status).toBe(200);
     expect((await sync(alice, withTiming("t4", "<script>"))).status).toBe(400);
+  });
+
+  it("keeps a solve's last-layer cases, even when an older version of the timer edits it", async () => {
+    const ivy = await signIn("ivy@example.com");
+    const cases: Solve["cases"] = [{ set: "oll", case: "27", source: "manual" }, { set: "pll", case: "Ua", source: "manual" }];
+    const tagged = await sync(ivy, { cursor: 0, changes: { ...empty, solves: [solve("c1", 10, { cases }), solve("c2", 10)] } });
+    expect(tagged.status).toBe(200);
+    const byId = new Map(tagged.data.changes.solves.map((s) => [s.id, s]));
+    expect(byId.get("c1")?.cases).toEqual(cases);
+    // Never tagged: null.
+    expect(byId.get("c2")?.cases).toBeNull();
+    // An older device adds a +2 without knowing about cases: they aren't lost.
+    const edited = await sync(ivy, { cursor: tagged.data.cursor, changes: { ...empty, solves: [olderSolve("c1", 20, { penalty: "+2" })] } });
+    expect(edited.data.changes.solves[0]).toMatchObject({ penalty: "+2", cases });
+    // Clearing them sends an empty list, which does replace them.
+    const cleared = await sync(ivy, { cursor: edited.data.cursor, changes: { ...empty, solves: [solve("c1", 30, { cases: [] })] } });
+    expect(cleared.data.changes.solves[0].cases).toEqual([]);
+  });
+
+  it("accepts case sets a newer timer adds, but not nonsense", async () => {
+    const jo = await signIn("jo@example.com");
+    const withCases = (id: string, cases: unknown) => JSON.stringify({ cursor: 0, changes: { ...empty, solves: [{ ...solve(id, 10), cases }] } });
+    const newer = [{ set: "obl", case: "left-bar", layer: "top", source: "detected", confidence: 0.9 }];
+    const accepted = await sync(jo, withCases("n1", newer));
+    expect(accepted.status).toBe(200);
+    expect(accepted.data.changes.solves[0].cases).toEqual(newer);
+    expect((await sync(jo, withCases("n2", [{ set: "<b>", case: "1", source: "manual" }]))).status).toBe(400);
+    expect((await sync(jo, withCases("n3", [{ set: "oll", case: "1", layer: "middle", source: "manual" }]))).status).toBe(400);
+    expect((await sync(jo, withCases("n4", "oll 27"))).status).toBe(400);
   });
 
   it("keeps a Solve of the Day for each event on the same day", async () => {
