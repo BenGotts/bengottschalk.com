@@ -1,11 +1,13 @@
 // Stats by case: how often each came up against how often it should, the
 // cases not seen yet, and the mean time of the solves that had each; for
 // Square-1, by the pair its two layers make, and how often it had parity;
-// and after a COLL, how often the PLL was one it should leave. Solves aren't
+// after a COLL, how often the PLL was one it should leave; and for the
+// cross, each face's share and how x-crosses went. Solves aren't
 // split into steps, so that's the whole solve's time.
 
 import { solveValue, type Solve } from "../solve";
 import { PLL_AFTER_COLL } from "./coll";
+import { CROSS_FACES, type CrossFace } from "./cross";
 import { caseFor, type CaseStep } from "./sets";
 import type { CaseDef, CasePair, CaseSet } from "./types";
 
@@ -193,5 +195,60 @@ export function collPllStats(solves: readonly Solve[]): CollPllStats {
     other: out(totals.other),
     expectedRate: tagged > 0 ? totals.expected.count / tagged : null,
     skipRate: tagged > 0 ? totals.skip.count / tagged : null,
+  };
+}
+
+export interface CrossFaceCount extends ParityCount {
+  face: CrossFace;
+  /** Its share of the solves with a cross tagged (0 to 1). */
+  frequency: number;
+  /** How many of them were x-crosses. */
+  xcrosses: number;
+}
+
+export interface CrossStats {
+  /** Solves with a cross tagged. */
+  tagged: number;
+  /** Every face, in CROSS_FACES order. */
+  faces: CrossFaceCount[];
+  xcross: ParityCount;
+  noXcross: ParityCount;
+  /** The share that were x-crosses (0 to 1), null with none tagged. */
+  xcrossRate: number | null;
+}
+
+/** For the cross: how often each face's color was used, how often it was an x-cross, and the mean whole-solve time of each. */
+export function crossStats(solves: readonly Solve[]): CrossStats {
+  const blank = () => ({ count: 0, sum: 0, counted: 0, xcrosses: 0 });
+  const byFace = new Map<string, ReturnType<typeof blank>>(CROSS_FACES.map((face) => [face, blank()]));
+  const xcross = blank();
+  const noXcross = blank();
+  let tagged = 0;
+  for (const solve of solves) {
+    const entry = caseFor(solve.cases, { set: "cross" });
+    const face = entry && byFace.get(entry.case);
+    if (!entry || !face) continue;
+    tagged++;
+    const value = solveValue(solve);
+    for (const total of [face, entry.xcross ? xcross : noXcross]) {
+      total.count++;
+      if (entry.xcross) total.xcrosses++;
+      if (Number.isFinite(value)) {
+        total.sum += value;
+        total.counted++;
+      }
+    }
+  }
+  const out = (t: ReturnType<typeof blank>): ParityCount =>
+    ({ count: t.count, meanMs: t.counted > 0 ? t.sum / t.counted : null, dnfs: t.count - t.counted });
+  return {
+    tagged,
+    faces: CROSS_FACES.map((face): CrossFaceCount => {
+      const total = byFace.get(face)!;
+      return { face, ...out(total), frequency: tagged > 0 ? total.count / tagged : 0, xcrosses: total.xcrosses };
+    }),
+    xcross: out(xcross),
+    noXcross: out(noXcross),
+    xcrossRate: tagged > 0 ? xcross.count / tagged : null,
   };
 }

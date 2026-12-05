@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import type { Solve } from "../solve";
 import { CASE_SETS, withCase } from "./sets";
-import { casePairStats, caseSetStats, collPllStats, parityStats } from "./stats";
+import { casePairStats, caseSetStats, collPllStats, crossStats, parityStats } from "./stats";
 
 const solve = (timeMs: number, oll: string | null, pll: string | null, penalty: Solve["penalty"] = "none"): Solve => ({
   id: String(Math.random()), eventId: "333", sessionId: "main-333", timeMs, penalty, scramble: "", comment: "",
@@ -116,5 +116,34 @@ describe("PLL after COLL", () => {
 
   it("has no rates with nothing tagged", () => {
     expect(collPllStats([])).toMatchObject({ tagged: 0, expectedRate: null, skipRate: null });
+  });
+});
+
+describe("cross stats", () => {
+  const withCross = (timeMs: number, face: string | null, xcross = false, penalty: Solve["penalty"] = "none"): Solve => {
+    const base = solve(timeMs, null, null, penalty);
+    return { ...base, cases: withCase(base.cases, { set: "cross" }, face, "manual", { xcross }) };
+  };
+
+  it("counts each face, its x-crosses and mean, and x-cross against not", () => {
+    const stats = crossStats([
+      withCross(10_000, "D"),
+      withCross(8_000, "D", true),
+      withCross(12_000, "U", false, "dnf"),
+      withCross(9_000, "F", true, "+2"),
+      withCross(7_000, null),
+    ]);
+    expect(stats.tagged).toBe(4);
+    expect(stats.faces.map((f) => f.face)).toEqual(["U", "D", "F", "B", "R", "L"]);
+    expect(stats.faces.find((f) => f.face === "D")).toMatchObject({ count: 2, xcrosses: 1, meanMs: 9_000, dnfs: 0, frequency: 0.5 });
+    expect(stats.faces.find((f) => f.face === "U")).toMatchObject({ count: 1, xcrosses: 0, meanMs: null, dnfs: 1 });
+    expect(stats.faces.find((f) => f.face === "B")).toMatchObject({ count: 0, frequency: 0, meanMs: null });
+    expect(stats.xcross).toEqual({ count: 2, meanMs: 9_500, dnfs: 0 });
+    expect(stats.noXcross).toEqual({ count: 2, meanMs: 10_000, dnfs: 1 });
+    expect(stats.xcrossRate).toBe(0.5);
+  });
+
+  it("has no rate with nothing tagged", () => {
+    expect(crossStats([])).toMatchObject({ tagged: 0, xcrossRate: null });
   });
 });

@@ -1,17 +1,23 @@
 import { describe, expect, it } from "vitest";
-import { allowedCases, CASE_SETS, caseDef, caseFor, caseSetsLabel, caseStepsFor, expectedCases, matchTyped, offersColl, pairedSets, stepApplies, withCase, withCaseChecked } from "./sets";
+import { crossFaceTyped } from "./cross";
+import { allowedCases, CASE_SETS, caseDef, caseFor, caseSetsLabel, caseStepsFor, expectedCases, matchTyped, offersSet, pairedSets, stepApplies, withCase, withCaseChecked } from "./sets";
 
 describe("case steps", () => {
   it("asks for OLL, COLL then PLL on 3×3 events, OBL then PBL a layer at a time on Square-1, and nothing elsewhere", () => {
-    expect(caseStepsFor("333")).toEqual([{ set: "oll" }, { set: "coll" }, { set: "pll" }]);
-    expect(caseStepsFor("333oh")).toEqual([{ set: "oll" }, { set: "coll" }, { set: "pll" }]);
-    expect(caseStepsFor("333", { coll: false })).toEqual([{ set: "oll" }, { set: "pll" }]);
+    expect(caseStepsFor("333")).toEqual([{ set: "cross" }, { set: "oll" }, { set: "coll" }, { set: "pll" }]);
+    expect(caseStepsFor("333oh")).toEqual([{ set: "cross" }, { set: "oll" }, { set: "coll" }, { set: "pll" }]);
+    expect(caseStepsFor("333", { coll: false })).toEqual([{ set: "cross" }, { set: "oll" }, { set: "pll" }]);
+    expect(caseStepsFor("333", { cross: false })).toEqual([{ set: "oll" }, { set: "coll" }, { set: "pll" }]);
+    expect(caseStepsFor("333", { cross: false, coll: false })).toEqual([{ set: "oll" }, { set: "pll" }]);
+    expect(caseStepsFor("333", { cross: true, coll: true })).toBe(caseStepsFor("333"));
     // The same array each time.
     expect(caseStepsFor("333", { coll: false })).toBe(caseStepsFor("333", { coll: false }));
     expect(caseStepsFor("sq1", { coll: false })).toEqual(caseStepsFor("sq1"));
-    expect(offersColl("333")).toBe(true);
-    expect(offersColl("sq1")).toBe(false);
-    expect(offersColl("444")).toBe(false);
+    expect(offersSet("333", "coll")).toBe(true);
+    expect(offersSet("333oh", "cross")).toBe(true);
+    expect(offersSet("sq1", "coll")).toBe(false);
+    expect(offersSet("sq1", "cross")).toBe(false);
+    expect(offersSet("444", "cross")).toBe(false);
     expect(caseStepsFor("444")).toEqual([]);
     expect(caseStepsFor("sq1")).toEqual([
       { set: "sq1-obl", layer: "top" }, { set: "sq1-obl", layer: "bottom" },
@@ -20,8 +26,8 @@ describe("case steps", () => {
   });
 
   it("names an event's sets, and the ones named in pairs", () => {
-    expect(caseSetsLabel(caseStepsFor("333"))).toBe("OLL, COLL and PLL");
-    expect(caseSetsLabel(caseStepsFor("333", { coll: false }))).toBe("OLL and PLL");
+    expect(caseSetsLabel(caseStepsFor("333"))).toBe("Cross, OLL, COLL and PLL");
+    expect(caseSetsLabel(caseStepsFor("333", { cross: false, coll: false }))).toBe("OLL and PLL");
     expect(caseSetsLabel(caseStepsFor("sq1"))).toBe("OBL and PBL");
     expect(caseSetsLabel([{ set: "pll" }])).toBe("PLL");
     expect(pairedSets(caseStepsFor("333"))).toEqual([]);
@@ -207,5 +213,41 @@ describe("COLL", () => {
     // Within the OLL's group, "p" is already narrowed to Pi.
     expect(matchTyped(coll, "u5", allowedCases(tagged("22"), { set: "coll" }))).toEqual({ exact: null, candidates: [] });
     expect(caseDef("coll", "Pi3")?.name).toBe("COLL Pi3");
+  });
+});
+
+describe("the cross", () => {
+  const cross = { set: "cross" } as const;
+
+  it("is saved as the face, with xcross only when it was one", () => {
+    expect(withCase(null, cross, "D", "manual", { xcross: true })).toEqual([{ set: "cross", case: "D", source: "manual", xcross: true }]);
+    expect(withCase(null, cross, "D", "manual", { xcross: false })).toEqual([{ set: "cross", case: "D", source: "manual" }]);
+    expect(withCase(null, cross, "U")).toEqual([{ set: "cross", case: "U", source: "manual" }]);
+    // Changing it replaces the x-cross too.
+    expect(withCase(withCase(null, cross, "D", "manual", { xcross: true }), cross, "F")).toEqual([{ set: "cross", case: "F", source: "manual" }]);
+    // Other sets can't be x-crosses.
+    expect(withCase(null, { set: "oll" }, "27", "manual", { xcross: true })).toEqual([{ set: "oll", case: "27", source: "manual" }]);
+    expect(withCaseChecked(null, cross, "B", "manual", { xcross: true })).toEqual({ cases: [{ set: "cross", case: "B", source: "manual", xcross: true }], cleared: null });
+  });
+
+  it("always comes up, first, and leaves the other steps alone", () => {
+    expect(stepApplies(null, cross)).toBe(true);
+    expect(allowedCases(null, cross)).toBeNull();
+    const withCross = withCase(withCase(null, { set: "oll" }, "22"), cross, "D");
+    expect(stepApplies(withCross, { set: "coll" })).toBe(true);
+    expect(CASE_SETS.cross.cases.map((c) => c.key)).toEqual(["U", "D", "F", "B", "R", "L"]);
+  });
+
+  it("is typed by its color's first letter, or the face's", () => {
+    const standard = { U: "white", D: "yellow", F: "green", B: "blue", R: "red", L: "orange" };
+    expect(["w", "y", "g", "b", "r", "o"].map((letter) => crossFaceTyped(letter, standard))).toEqual(["U", "D", "F", "B", "R", "L"]);
+    expect(crossFaceTyped("Y", standard)).toBe("D");
+    // Face letters no color takes.
+    expect(["u", "d", "f", "l"].map((letter) => crossFaceTyped(letter, standard))).toEqual(["U", "D", "F", "L"]);
+    expect(crossFaceTyped("x", standard)).toBeNull();
+    expect(crossFaceTyped("q", standard)).toBeNull();
+    // Another scheme: yellow on top, so "y" is U and "w" is D.
+    expect(crossFaceTyped("y", { ...standard, U: "yellow", D: "white" })).toBe("U");
+    expect(crossFaceTyped("w", { ...standard, U: "yellow", D: "white" })).toBe("D");
   });
 });

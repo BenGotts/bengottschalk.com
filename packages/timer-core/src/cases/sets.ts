@@ -1,14 +1,16 @@
 // The case sets, which events offer which, and the cases saved on solves.
 
 import { COLL_CASES, COLL_GROUP_OF_OLL, COLL_GROUPS, PLL_AFTER_COLL } from "./coll";
+import { CROSS_CASES, CROSS_GROUPS } from "./cross";
 import { OLL_CASES, OLL_GROUPS } from "./oll";
 import { PLL_CASES, PLL_GROUPS } from "./pll";
 import { SQ1_OBL_SET, SQ1_PBL_SET } from "./sq1";
-import type { CaseDef, CaseLayer, CaseSet, CaseSetId, SolveCase } from "./types";
+import type { CaseDef, CaseExtra, CaseLayer, CaseSet, CaseSetId, SolveCase } from "./types";
 
-export type { CaseDef, CaseGroup, CaseLayer, CasePair, CaseSet, CaseSetId, CaseSource, SolveCase } from "./types";
+export type { CaseDef, CaseExtra, CaseGroup, CaseLayer, CasePair, CaseSet, CaseSetId, CaseSource, SolveCase } from "./types";
 
 export const CASE_SETS: Record<CaseSetId, CaseSet> = {
+  cross: { id: "cross", name: "Cross", puzzle: "3x3x3", picture: "cross", typeHint: "w", groups: CROSS_GROUPS, cases: CROSS_CASES },
   oll: { id: "oll", name: "OLL", puzzle: "3x3x3", picture: "orientation", typeHint: "27", groups: OLL_GROUPS, cases: OLL_CASES },
   coll: { id: "coll", name: "COLL", puzzle: "3x3x3", picture: "corners", typeHint: "Pi3", groups: COLL_GROUPS, cases: COLL_CASES },
   pll: { id: "pll", name: "PLL", puzzle: "3x3x3", picture: "permutation", typeHint: "Ua", groups: PLL_GROUPS, cases: PLL_CASES },
@@ -22,8 +24,8 @@ export interface CaseStep {
   layer?: CaseLayer;
 }
 
-/** COLL only comes up after an OLL that leaves the cross oriented (see stepApplies). */
-const CFOP: readonly CaseStep[] = [{ set: "oll" }, { set: "coll" }, { set: "pll" }];
+/** The cross first; COLL only comes up after an OLL that leaves the cross oriented (see stepApplies). */
+const CFOP: readonly CaseStep[] = [{ set: "cross" }, { set: "oll" }, { set: "coll" }, { set: "pll" }];
 
 /**
  * What can be tagged after a solve, by event, in the order the picker asks.
@@ -54,19 +56,32 @@ export function pairedSets(steps: readonly CaseStep[]): CaseSet[] {
     set.pair !== undefined && steps.some((step) => step.set === set.id && step.layer === "top") && steps.some((step) => step.set === set.id && step.layer === "bottom"));
 }
 
-const WITHOUT_COLL: Readonly<Record<string, readonly CaseStep[]>> = Object.fromEntries(
-  Object.entries(CASE_STEPS).map(([eventId, steps]) => [eventId, steps.filter((step) => step.set !== "coll")]),
-);
+/** Sets an event can be asked for or not, by a setting of their own. */
+export type OptionalSet = "cross" | "coll";
 
-/** Whether an event's steps include COLL (so whether asking for it is a setting there). */
-export const offersColl = (eventId: string): boolean => (CASE_STEPS[eventId] ?? []).some((step) => step.set === "coll");
+/** Whether an event's steps include a set (so whether asking for it is a setting there). */
+export const offersSet = (eventId: string, set: CaseSetId): boolean => (CASE_STEPS[eventId] ?? []).some((step) => step.set === set);
+
+const NONE: readonly CaseStep[] = [];
+const filtered = new Map<string, readonly CaseStep[]>();
 
 /**
  * The picks an event's solves can be tagged with (none for most events);
- * with `coll: false`, without COLL. The same array each time, for React.
+ * with `cross: false` or `coll: false`, without that step. The same array
+ * each time, for React.
  */
-export const caseStepsFor = (eventId: string, { coll = true }: { coll?: boolean } = {}): readonly CaseStep[] =>
-  (coll ? CASE_STEPS : WITHOUT_COLL)[eventId] ?? [];
+export function caseStepsFor(eventId: string, { cross = true, coll = true }: Partial<Record<OptionalSet, boolean>> = {}): readonly CaseStep[] {
+  const steps = CASE_STEPS[eventId];
+  if (!steps) return NONE;
+  if (cross && coll) return steps;
+  const id = `${eventId}/${cross}/${coll}`;
+  let out = filtered.get(id);
+  if (!out) {
+    out = steps.filter((step) => (cross || step.set !== "cross") && (coll || step.set !== "coll"));
+    filtered.set(id, out);
+  }
+  return out;
+}
 
 const BY_ID = new Map(Object.values(CASE_SETS).flatMap((set) => set.cases.map((c) => [c.id, c] as const)));
 
@@ -85,10 +100,14 @@ export function caseFor(cases: readonly SolveCase[] | null | undefined, step: Ca
  * removed). Never null, so a cleared list syncs as empty (see the server's
  * KEPT_WHEN_NOT_SENT).
  */
-export function withCase(cases: readonly SolveCase[] | null | undefined, step: CaseStep, key: string | null, source: SolveCase["source"] = "manual"): SolveCase[] {
+export function withCase(
+  cases: readonly SolveCase[] | null | undefined, step: CaseStep, key: string | null, source: SolveCase["source"] = "manual", extra: CaseExtra = {},
+): SolveCase[] {
   const others = (cases ?? []).filter((entry) => !sameStep(entry, step));
   if (key === null) return others;
-  return [...others, { set: step.set, case: key, ...(step.layer ? { layer: step.layer } : {}), source }];
+  // Only the cross can be an x-cross, and it's only saved when it was.
+  const xcross = step.set === "cross" && extra.xcross === true ? { xcross: true } : {};
+  return [...others, { set: step.set, case: key, ...(step.layer ? { layer: step.layer } : {}), source, ...xcross }];
 }
 
 /** The COLL group a solve's OLL leads to (null when it isn't one that leaves the cross oriented, or isn't tagged). */
@@ -152,9 +171,9 @@ export function allowedCases(cases: readonly SolveCase[] | null | undefined, ste
  * COLL for another OCLL than the OLL tagged clears the OLL.
  */
 export function withCaseChecked(
-  cases: readonly SolveCase[] | null | undefined, step: CaseStep, key: string | null, source: SolveCase["source"] = "manual",
+  cases: readonly SolveCase[] | null | undefined, step: CaseStep, key: string | null, source: SolveCase["source"] = "manual", extra: CaseExtra = {},
 ): { cases: SolveCase[]; cleared: SolveCase | null } {
-  const next = withCase(cases, step, key, source);
+  const next = withCase(cases, step, key, source, extra);
   if (key !== null && (step.set === "oll" || step.set === "coll")) {
     const coll = caseFor(next, { set: "coll" });
     const oll = caseFor(next, { set: "oll" });
