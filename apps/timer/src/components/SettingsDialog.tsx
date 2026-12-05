@@ -5,6 +5,7 @@ import { FaArrowRotateLeft, FaPlus, FaXmark } from "react-icons/fa6";
 import { timerEvent, type EventFormat } from "@bengottschalk/timer-core/events";
 import { parseAverageLabel } from "@bengottschalk/timer-core/stats";
 import { localDate } from "@bengottschalk/timer-core/zone";
+import { caseStepsFor } from "@bengottschalk/timer-core/cases/sets";
 import { COLOR_FAMILIES, colorFamilyFor, type ColorFamily, type ColorScheme } from "@/lib/colorSchemes";
 import { exportBackup, importBackup } from "@/lib/db";
 import {
@@ -127,6 +128,12 @@ function SettingsPanelInner({ stored, eventId, onChange, onImportCsTimer, authEn
             {[0, 100, 300, 550, 1000].map((ms) => <option key={ms} value={ms}>{ms === 0 ? "No hold" : `${ms / 1000} s`}</option>)}
           </select>
         </Row>
+        {(scope === "all" || caseStepsFor(eventId).length > 0) && (
+          <>
+            <Toggle label="Ask for the OLL and PLL after a solve" checked={shown.caseEntry} onChange={(v) => setPerEvent("caseEntry", v)} own={own("caseEntry")} />
+            <p className="text-xs text-muted">3×3 and One-Handed: pick the cases you got from pictures, or type them (an OLL’s number, a PLL’s name). Starting the next solve closes it. Stats show how each case goes.</p>
+          </>
+        )}
         <Row label="Enter times" own={own("entry")}>
           <select className="select select-sm w-32" value={shown.entry} onChange={(e) => isEntry(e.target.value) && setPerEvent("entry", e.target.value)}>
             <option value="timer">With the timer</option>

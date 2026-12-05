@@ -1,0 +1,147 @@
+"use client";
+
+import { Fragment, useEffect, useRef, useState } from "react";
+import { FaXmark } from "react-icons/fa6";
+import type { Face } from "@bengottschalk/timer-core/cases/cube";
+import { CASE_SETS, caseFor, matchTyped, type CaseStep, type SolveCase } from "@bengottschalk/timer-core/cases/sets";
+import { isTextEntry } from "@/lib/useTimer";
+import CaseImage from "./CaseImage";
+
+interface Props {
+  /** The picks to ask for, in order (OLL then PLL). */
+  steps: readonly CaseStep[];
+  /** The solve's cases so far, to show what's picked. */
+  cases: readonly SolveCase[] | null | undefined;
+  colors: Record<Face, string>;
+  /** Saves a pick (null: none for that step). */
+  onPick: (step: CaseStep, key: string | null) => void;
+  /** Done with every step, or closed. */
+  onClose: () => void;
+  /** In a dialog the picker takes keys there; on the timer screen, only while no dialog is open. */
+  inDialog?: boolean;
+}
+
+/** A button keeps focus after a click; let go of it so the space bar goes to the timer. */
+const blur = (e: React.MouseEvent<HTMLButtonElement>) => e.currentTarget.blur();
+
+/**
+ * Picks a solve's last-layer cases, a set at a time: a grid of case
+ * pictures by group, or typed (an OLL's number, a PLL's name; "s" for a
+ * skip), Enter to pick what's typed or go on without one, Escape to close.
+ * It never takes the space bar, so the timer can start the next solve.
+ */
+export default function CasePicker({ steps, cases, colors, onPick, onClose, inDialog = false }: Props) {
+  const [index, setIndex] = useState(0);
+  const [typed, setTyped] = useState("");
+  const step = steps[index];
+  const set = step ? CASE_SETS[step.set] : null;
+  const picked = step ? caseFor(cases, step)?.case : undefined;
+  const match = set ? matchTyped(set, typed) : null;
+
+  const next = () => {
+    setTyped("");
+    if (index + 1 >= steps.length) onClose();
+    else setIndex(index + 1);
+  };
+  const pick = (key: string | null) => {
+    if (!step) return;
+    onPick(step, key);
+    next();
+  };
+
+  // The latest of everything the key handler needs, so it's bound once.
+  const latest = useRef({ set, typed, match, pick, next, onClose });
+  useEffect(() => {
+    latest.current = { set, typed, match, pick, next, onClose };
+  });
+
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => {
+      if (e.ctrlKey || e.metaKey || e.altKey || e.repeat || isTextEntry(e.target)) return;
+      if (!inDialog && document.querySelector("dialog[open]")) return;
+      const { set: current, typed: text, match: matched, pick: choose, next: skip, onClose: close } = latest.current;
+      if (!current) return;
+      if (e.key === "Escape") {
+        // In a dialog, Escape closes the dialog itself.
+        if (inDialog) return;
+        e.preventDefault();
+        close();
+      } else if (e.key === "Enter") {
+        e.preventDefault();
+        if (text === "") skip();
+        else if (matched?.exact) choose(matched.exact.key);
+      } else if (e.key === "Backspace") {
+        e.preventDefault();
+        setTyped(text.slice(0, -1));
+      } else if (/^[a-z0-9]$/i.test(e.key)) {
+        e.preventDefault();
+        // What's typed so far plus this key, or (when that names nothing) this key on its own.
+        for (const attempt of [text + e.key, e.key]) {
+          const found = matchTyped(current, attempt);
+          if (found.candidates.length === 0) continue;
+          // Picked as soon as nothing longer could follow (OLL 6, PLL T); otherwise wait for more, or Enter.
+          if (found.exact && found.candidates.length === 1) choose(found.exact.key);
+          else setTyped(attempt);
+          return;
+        }
+        setTyped("");
+      }
+    };
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  }, [inDialog]);
+
+  if (!step || !set) return null;
+  const hint = match && match.candidates.length > 0 ? new Set(match.candidates.map((c) => c.key)) : null;
+
+  return (
+    <div className="flex min-h-0 flex-col gap-2" data-testid="case-picker">
+      <div className="flex shrink-0 items-center gap-2">
+        <h3 className="font-semibold">{set.name}{step.layer && ` (${step.layer})`}</h3>
+        {steps.length > 1 && <span className="text-xs text-muted">{index + 1} of {steps.length}</span>}
+        <span className="timer-digits min-w-12 rounded-field bg-base-300 px-2 py-0.5 text-sm" aria-live="polite" title="Type a case">
+          {typed || <span className="text-muted">{set.id === "oll" ? "27…" : "Ua…"}</span>}
+        </span>
+        <span className="ml-auto" />
+        <button type="button" className="btn btn-ghost btn-xs" onClick={(e) => { blur(e); next(); }}>
+          {index + 1 >= steps.length ? "Done" : "Next"} <kbd className="kbd kbd-xs hidden lg:inline-flex">Enter</kbd>
+        </button>
+        {!inDialog && (
+          <button type="button" className="btn btn-ghost btn-xs btn-square" onClick={(e) => { blur(e); onClose(); }} aria-label="Close" title="Close (Esc)">
+            <FaXmark aria-hidden />
+          </button>
+        )}
+      </div>
+      <div className="min-h-0 overflow-y-auto overscroll-contain pr-1">
+        {set.groups.map((group) => {
+          const inGroup = set.cases.filter((c) => c.group === group.id);
+          if (inGroup.length === 0) return null;
+          return (
+            <Fragment key={group.id}>
+              <div className="mt-1 mb-0.5 text-xs text-muted">{group.name}</div>
+              <div className="flex flex-wrap gap-1">
+                {inGroup.map((def) => {
+                  const chosen = picked === def.key;
+                  const dim = hint !== null && !hint.has(def.key);
+                  return (
+                    <button
+                      key={def.id}
+                      type="button"
+                      className={`flex w-14 flex-col items-center rounded-field border p-0.5 text-[0.6875rem] leading-tight transition-opacity ${chosen ? "border-primary bg-primary/15" : "border-transparent hover:bg-base-300"} ${dim ? "opacity-30" : ""}`}
+                      aria-pressed={chosen}
+                      title={def.nickname ? `${def.name} (${def.nickname})` : def.name}
+                      onClick={(e) => { blur(e); pick(def.key); }}
+                    >
+                      <CaseImage def={def} picture={set.picture} colors={colors} className="size-11" />
+                      <span>{def.key === "skip" ? "Skip" : def.key}</span>
+                    </button>
+                  );
+                })}
+              </div>
+            </Fragment>
+          );
+        })}
+      </div>
+    </div>
+  );
+}

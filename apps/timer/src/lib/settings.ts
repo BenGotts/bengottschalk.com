@@ -36,6 +36,11 @@ export interface Settings {
   clockSevenSimul: boolean;
   /** Clock: the solver's 7-simul pin setups, in order (see lib/clockSimul.ts). */
   clockPinOrder: string;
+  /**
+   * After a solve on an event with last-layer cases (3×3, OH; see CASE_STEPS
+   * in timer-core), offer a picker for its OLL and PLL.
+   */
+  caseEntry: boolean;
 }
 
 /** The averages the timer screen shows by default, by event format. Single-result events (Multi-Blind) have none. */
@@ -79,10 +84,11 @@ export const DEFAULT_SETTINGS: Settings = {
   screenAverages: null,
   clockSevenSimul: false,
   clockPinOrder: DEFAULT_PIN_ORDER,
+  caseEntry: false,
 };
 
 /** Settings an event can set for itself; the rest apply to every event. */
-export const EVENT_SETTINGS = ["inspection", "holdMs", "hideRunningTime", "entry", "bldMemoSplit", "showScrambleImage", "screenAverages"] as const;
+export const EVENT_SETTINGS = ["inspection", "holdMs", "hideRunningTime", "entry", "bldMemoSplit", "showScrambleImage", "screenAverages", "caseEntry"] as const;
 export type EventSettingKey = (typeof EVENT_SETTINGS)[number];
 
 /** What one event sets differently from all events. `colors` is for the event's own puzzle family. */

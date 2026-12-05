@@ -63,6 +63,9 @@ const main: TimerSession = {
 
 const empty = { sessions: [], solves: [], sotd: [] };
 
+/** A new solve with any `cases`, as raw JSON (they needn't be ones this version knows). */
+const withCases = (id: string, cases: unknown) => JSON.stringify({ cursor: 0, changes: { ...empty, solves: [{ ...solve(id, 10), cases }] } });
+
 async function sync(headers: Headers | null, body: DeviceRequest | string): Promise<{ status: number; data: TimerSyncResponse }> {
   const request = new Request("http://localhost:3004/api/sync", {
     method: "POST",
@@ -181,7 +184,6 @@ describe("POST /api/sync", () => {
 
   it("accepts case sets a newer timer adds, but not nonsense", async () => {
     const jo = await signIn("jo@example.com");
-    const withCases = (id: string, cases: unknown) => JSON.stringify({ cursor: 0, changes: { ...empty, solves: [{ ...solve(id, 10), cases }] } });
     const newer = [{ set: "obl", case: "left-bar", layer: "top", source: "detected", confidence: 0.9 }];
     const accepted = await sync(jo, withCases("n1", newer));
     expect(accepted.status).toBe(200);
