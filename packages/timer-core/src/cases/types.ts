@@ -1,0 +1,64 @@
+// Last-layer cases a solve can be tagged with (see sets.ts for the sets).
+
+/**
+ * A set of cases a solve can be tagged with. OLL and PLL now; ZBLL and
+ * Square-1's OBL and PBL are meant to come later, each a new id here (the
+ * solve keeps ids as plain strings, so a newer set needs no migration).
+ */
+export type CaseSetId = "oll" | "pll";
+
+/** Which layer a case is on, for puzzles tagged a layer at a time (Square-1's top and bottom). */
+export type CaseLayer = "top" | "bottom";
+
+/** How the case was recorded: picked by the person, or worked out by a smart cube (to come). */
+export type CaseSource = "manual" | "detected";
+
+/**
+ * One case recorded on a solve. `set` and `case` together are the case's id
+ * (`oll/27`); `layer` only for sets tagged a layer at a time.
+ */
+export interface SolveCase {
+  set: CaseSetId;
+  /** The case's key within its set, like "27" or "Ua" ("skip" for a skip). */
+  case: string;
+  layer?: CaseLayer;
+  source: CaseSource;
+}
+
+export interface CaseDef {
+  /** `set/key`, like "oll/27" or "pll/Ua". */
+  id: string;
+  /** Unique within the set, as saved on solves: "27", "Ua", "skip". */
+  key: string;
+  /** What to call it: "OLL 27", "Ua", "OLL skip". */
+  name: string;
+  /** A well-known name some cases have, like "Sune". */
+  nickname?: string;
+  /** The group's id in the set (see CaseSet.groups). */
+  group: string;
+  /** How likely a random last layer is this case. */
+  probability: number;
+  /**
+   * A common algorithm that solves the case (empty for a skip). The picture
+   * is drawn from its inverse done to a solved cube, so it shows the case
+   * as the algorithm expects it, with the top layer on top.
+   */
+  alg: string;
+}
+
+export interface CaseGroup {
+  id: string;
+  name: string;
+}
+
+export interface CaseSet {
+  id: CaseSetId;
+  /** "OLL", "PLL". */
+  name: string;
+  /** What the set's pictures show: OLL only which stickers are the top color, PLL every color. */
+  picture: "orientation" | "permutation";
+  /** Groups in the order the picker shows them. */
+  groups: readonly CaseGroup[];
+  /** Every case: the skip first, then in the usual order (OLL by number, PLL by name). */
+  cases: readonly CaseDef[];
+}
