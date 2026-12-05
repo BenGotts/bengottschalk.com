@@ -20,7 +20,6 @@ import { colorsForEvent, DEFAULT_STORED, migrateSettings, screenAverageSpecs, se
 import { sevenSimulPictureAlg, sevenSimulScramble, sevenSimulSteps } from "@/lib/clockSimul";
 import { generateMultiBlindScrambles } from "@/lib/scrambles";
 import { formatSolve } from "@/lib/format";
-import { caseColors } from "@/lib/cases";
 import { megaminxLines } from "@/lib/scrambleLines";
 import { useScramble } from "@/lib/useScramble";
 import { useTimer, type FinishedSolve } from "@/lib/useTimer";
@@ -410,7 +409,6 @@ export default function TimerApp({ authEnabled }: { authEnabled: boolean }) {
     setDialog(null);
   }, [setCustomScramble]);
   const scheme = useMemo(() => colorsFor(activeEventId), [colorsFor, activeEventId]);
-  const casePictureColors = useMemo(() => caseColors(scheme), [scheme]);
   // Only for the solve just done here, while it's still the latest (not after a delete or switching events).
   const casePromptSolve = casePromptId !== null && lastHomeSolve?.id === casePromptId && askCases ? lastHomeSolve : null;
   const closeCasePrompt = useCallback(() => setCasePromptId(null), []);
@@ -621,7 +619,7 @@ export default function TimerApp({ authEnabled }: { authEnabled: boolean }) {
               the timer still starts the next solve, which closes it. */}
           {casePromptSolve && phase === "idle" && (
             <div className="focus-fade absolute inset-x-2 bottom-2 z-10 flex max-h-[60%] flex-col rounded-box border border-base-300 bg-base-200 p-3 shadow-lg lg:inset-x-auto lg:right-4 lg:bottom-4 lg:max-h-[48%] lg:w-[24.5rem]" data-timer-ignore>
-              <CasePicker key={casePromptSolve.id} steps={caseSteps} cases={casePromptSolve.cases} colors={casePictureColors} onPick={pickCase} onClose={closeCasePrompt} />
+              <CasePicker key={casePromptSolve.id} steps={caseSteps} cases={casePromptSolve.cases} scheme={scheme} onPick={pickCase} onClose={closeCasePrompt} />
             </div>
           )}
 
@@ -639,7 +637,7 @@ export default function TimerApp({ authEnabled }: { authEnabled: boolean }) {
           </div>
           <div className={`lg:block ${shownView === "stats" ? "" : "hidden"}`}>
             <StatsPanel eventId={activeEventId} format={event.format} stats={stats} solves={viewSolves} precision={settings.precision} onOpenAverage={openAverage} onOpenSolve={openSolveAt} />
-            {caseSteps.length > 0 && <CaseStats eventId={activeEventId} steps={caseSteps} solves={viewSolves} precision={settings.precision} colors={casePictureColors} asking={settings.caseEntry} />}
+            {caseSteps.length > 0 && <CaseStats eventId={activeEventId} steps={caseSteps} solves={viewSolves} precision={settings.precision} scheme={scheme} asking={settings.caseEntry} />}
           </div>
           {/* Only worth tabs when there's Solve of the Day to switch to. */}
           <div role="tablist" className={`tabs tabs-box tabs-sm hidden ${sotdEnabled ? "lg:flex" : ""}`}>

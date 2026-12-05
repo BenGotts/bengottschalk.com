@@ -37,8 +37,9 @@ export interface Settings {
   /** Clock: the solver's 7-simul pin setups, in order (see lib/clockSimul.ts). */
   clockPinOrder: string;
   /**
-   * After a solve on an event with last-layer cases (3×3, OH; see CASE_STEPS
-   * in timer-core), offer a picker for its OLL and PLL.
+   * After a solve on an event with cases (see CASE_STEPS in timer-core),
+   * offer a picker for them: OLL and PLL on 3×3 and OH, OBL and PBL a layer
+   * at a time on Square-1.
    */
   caseEntry: boolean;
 }

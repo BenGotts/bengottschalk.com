@@ -2,17 +2,18 @@
 
 import { Fragment, useEffect, useRef, useState } from "react";
 import { FaXmark } from "react-icons/fa6";
-import type { Face } from "@bengottschalk/timer-core/cases/cube";
 import { CASE_SETS, caseFor, matchTyped, type CaseStep, type SolveCase } from "@bengottschalk/timer-core/cases/sets";
+import type { ColorScheme } from "@/lib/colorSchemes";
 import { isTextEntry } from "@/lib/useTimer";
-import CaseImage from "./CaseImage";
+import CasePicture from "./CasePicture";
 
 interface Props {
-  /** The picks to ask for, in order (OLL then PLL). */
+  /** The picks to ask for, in order (OLL then PLL; Square-1's OBL top and bottom, then PBL). */
   steps: readonly CaseStep[];
   /** The solve's cases so far, to show what's picked. */
   cases: readonly SolveCase[] | null | undefined;
-  colors: Record<Face, string>;
+  /** The event's picture colors. */
+  scheme: ColorScheme;
   /** Saves a pick (null: none for that step). */
   onPick: (step: CaseStep, key: string | null) => void;
   /** Done with every step, or closed. */
@@ -25,12 +26,13 @@ interface Props {
 const blur = (e: React.MouseEvent<HTMLButtonElement>) => e.currentTarget.blur();
 
 /**
- * Picks a solve's last-layer cases, a set at a time: a grid of case
- * pictures by group, or typed (an OLL's number, a PLL's name; "s" for a
- * skip), Enter to pick what's typed or go on without one, Escape to close.
+ * Picks a solve's cases, a set (and layer) at a time: a grid of case
+ * pictures by group, or typed (an OLL's number, a PLL's or PBL's name, an
+ * OBL's; "0" for a skip), Enter to pick what's typed or go on without one,
+ * Escape to close.
  * It never takes the space bar, so the timer can start the next solve.
  */
-export default function CasePicker({ steps, cases, colors, onPick, onClose, inDialog = false }: Props) {
+export default function CasePicker({ steps, cases, scheme, onPick, onClose, inDialog = false }: Props) {
   const [index, setIndex] = useState(0);
   const [typed, setTyped] = useState("");
   const step = steps[index];
@@ -100,7 +102,7 @@ export default function CasePicker({ steps, cases, colors, onPick, onClose, inDi
         <h3 className="font-semibold">{set.name}{step.layer && ` (${step.layer})`}</h3>
         {steps.length > 1 && <span className="text-xs text-muted">{index + 1} of {steps.length}</span>}
         <span className="timer-digits min-w-12 rounded-field bg-base-300 px-2 py-0.5 text-sm" aria-live="polite" title="Type a case">
-          {typed || <span className="text-muted">{set.id === "oll" ? "27…" : "Ua…"}</span>}
+          {typed || <span className="text-muted">{set.typeHint}…</span>}
         </span>
         <span className="ml-auto" />
         <button type="button" className="btn btn-ghost btn-xs" onClick={(e) => { blur(e); next(); }}>
@@ -132,8 +134,8 @@ export default function CasePicker({ steps, cases, colors, onPick, onClose, inDi
                       title={def.nickname ? `${def.name} (${def.nickname})` : def.name}
                       onClick={(e) => { blur(e); pick(def.key); }}
                     >
-                      <CaseImage def={def} picture={set.picture} colors={colors} className="size-11" />
-                      <span>{def.key === "skip" ? "Skip" : def.key}</span>
+                      <CasePicture set={set} def={def} layer={step.layer} scheme={scheme} className="size-11" />
+                      <span>{def.group === "skip" ? "Skip" : def.key}</span>
                     </button>
                   );
                 })}

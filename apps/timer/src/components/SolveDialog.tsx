@@ -15,10 +15,9 @@ import { formatDateTime, formatDay, formatSolveWithPoints, multiPointsText } fro
 import Modal from "./Modal";
 import type { ColorScheme } from "@/lib/colorSchemes";
 import ScrambleImage from "./ScrambleImage";
-import { CASE_SETS, caseDef, caseFor, caseStepsFor, withCase, type CaseStep } from "@bengottschalk/timer-core/cases/sets";
-import { caseColors } from "@/lib/cases";
-import CaseImage from "./CaseImage";
+import { CASE_SETS, caseDef, caseFor, caseSetsLabel, caseStepsFor, withCase, type CaseStep } from "@bengottschalk/timer-core/cases/sets";
 import CasePicker from "./CasePicker";
+import CasePicture from "./CasePicture";
 
 interface Props {
   solve: Solve | null;
@@ -200,7 +199,7 @@ function SolveDetails({ solve, onClose, precision, sotdByEventDay, sotdEnabled, 
         </fieldset>
       )}
 
-      <SolveCases solve={solve} editable={editable} colors={caseColors(colorsFor(solve.eventId))} />
+      <SolveCases solve={solve} editable={editable} scheme={colorsFor(solve.eventId)} />
 
       {!solve.competition && (
         <label className="block">
@@ -252,10 +251,10 @@ function SolveDetails({ solve, onClose, precision, sotdByEventDay, sotdEnabled, 
 }
 
 /**
- * The solve's last-layer cases (on events that have them, or any solve
- * already tagged): each step's case, with a picker to add or change it.
+ * The solve's cases (on events that have them, or any solve already
+ * tagged): each step's case, with a picker to add or change it.
  */
-function SolveCases({ solve, editable, colors }: { solve: Solve; editable: boolean; colors: ReturnType<typeof caseColors> }) {
+function SolveCases({ solve, editable, scheme }: { solve: Solve; editable: boolean; scheme: ColorScheme }) {
   const [picking, setPicking] = useState<CaseStep | null>(null);
   const eventSteps = caseStepsFor(solve.eventId);
   // Steps from the event, plus any the solve has that the event doesn't ask for (tagged elsewhere, or by a newer timer).
@@ -266,10 +265,10 @@ function SolveCases({ solve, editable, colors }: { solve: Solve; editable: boole
 
   return (
     <div>
-      <div className="mb-1 text-xs text-muted">Last-layer cases</div>
+      <div className="mb-1 text-xs text-muted">{caseSetsLabel(steps)} cases</div>
       {picking ? (
         <div className="flex max-h-80 flex-col rounded-field bg-base-200 p-2">
-          <CasePicker steps={[picking]} cases={solve.cases} colors={colors} onPick={save} onClose={() => setPicking(null)} inDialog />
+          <CasePicker steps={[picking]} cases={solve.cases} scheme={scheme} onPick={save} onClose={() => setPicking(null)} inDialog />
         </div>
       ) : (
         <ul className="space-y-1">
@@ -279,8 +278,8 @@ function SolveCases({ solve, editable, colors }: { solve: Solve; editable: boole
             const def = entry ? caseDef(entry.set, entry.case) : undefined;
             return (
               <li key={`${step.set}-${step.layer ?? ""}`} className="flex items-center gap-2 text-sm">
-                <span className="w-10 text-muted">{set.name}{step.layer && ` ${step.layer}`}</span>
-                {def ? <CaseImage def={def} picture={set.picture} colors={colors} className="size-9" /> : <span className="size-9" />}
+                <span className={`${step.layer ? "w-20" : "w-10"} text-muted`}>{set.name}{step.layer && ` ${step.layer}`}</span>
+                {def ? <CasePicture set={set} def={def} layer={step.layer} scheme={scheme} className="size-9" /> : <span className="size-9" />}
                 <span className="grow">
                   {def ? def.name : entry ? entry.case : <span className="text-muted">Not tagged</span>}
                   {def?.nickname && <span className="text-muted"> · {def.nickname}</span>}

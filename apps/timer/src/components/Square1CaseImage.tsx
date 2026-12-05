@@ -15,7 +15,7 @@ export default function Square1CaseImage({ set, caseKey, layer, scheme }: { set:
   const wedges = useMemo(() => (set === "sq1-pbl" ? pblCaseLayer(caseKey, layer) : oblCaseLayer(caseKey, layer)), [set, caseKey, layer]);
   if (!wedges) return null;
   return (
-    <svg viewBox="-1.6 -1.6 3.2 3.2" className="h-full w-full" aria-hidden>
+    <svg viewBox="-1.5 -1.5 3 3" className="h-full w-full" aria-hidden>
       <Square1Layer layer={wedges} {...LAYER_ANGLES[layer]} colors={square1Colors(scheme)} plainSides={set === "sq1-obl"} solidCut />
     </svg>
   );

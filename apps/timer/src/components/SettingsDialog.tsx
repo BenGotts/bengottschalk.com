@@ -5,7 +5,7 @@ import { FaArrowRotateLeft, FaPlus, FaXmark } from "react-icons/fa6";
 import { timerEvent, type EventFormat } from "@bengottschalk/timer-core/events";
 import { parseAverageLabel } from "@bengottschalk/timer-core/stats";
 import { localDate } from "@bengottschalk/timer-core/zone";
-import { caseStepsFor } from "@bengottschalk/timer-core/cases/sets";
+import { caseSetsLabel, caseStepsFor } from "@bengottschalk/timer-core/cases/sets";
 import { COLOR_FAMILIES, colorFamilyFor, type ColorFamily, type ColorScheme } from "@/lib/colorSchemes";
 import { exportBackup, importBackup } from "@/lib/db";
 import {
@@ -130,8 +130,16 @@ function SettingsPanelInner({ stored, eventId, onChange, onImportCsTimer, authEn
         </Row>
         {(scope === "all" || caseStepsFor(eventId).length > 0) && (
           <>
-            <Toggle label="Ask for the OLL and PLL after a solve" checked={shown.caseEntry} onChange={(v) => setPerEvent("caseEntry", v)} own={own("caseEntry")} />
-            <p className="text-xs text-muted">3×3 and One-Handed: pick the cases you got from pictures, or type them (an OLL’s number, a PLL’s name). Starting the next solve closes it. Stats show how each case goes.</p>
+            <Toggle
+              label={scope === "all" || caseStepsFor(eventId).length === 0 ? "Ask for the cases you got after a solve" : `Ask for the ${caseSetsLabel(caseStepsFor(eventId))} after a solve`}
+              checked={shown.caseEntry}
+              onChange={(v) => setPerEvent("caseEntry", v)}
+              own={own("caseEntry")}
+            />
+            <p className="text-xs text-muted">
+              3×3 and One-Handed: OLL and PLL (type an OLL’s number or a PLL’s name). Square-1: OBL and PBL for each layer, top then bottom (type an OBL’s name, “lkite” for left kite, or a PBL’s Makanaming name).
+              Pick the cases you got from pictures, or type them; starting the next solve closes it. Stats show how each case goes.
+            </p>
           </>
         )}
         <Row label="Enter times" own={own("entry")}>
