@@ -10,13 +10,13 @@ import { solveValue, type Solve, type TimingMethod } from "@bengottschalk/timer-
 import { DEFAULT_AVERAGES, isNewBest, rollingAverages, uniqueSpecs, updateRolling, updateStats, type AverageSpec, type RollingState, type StatsState } from "@bengottschalk/timer-core/stats";
 import { localDate, sotdByEventDay, sotdKey, sotdReplaceQuestion, type SotdDetails, type SotdMark } from "@bengottschalk/timer-core/sotd";
 import type { ParsedTime } from "@bengottschalk/timer-core/time";
-import { caseStepsFor, type CaseStep } from "@bengottschalk/timer-core/cases/sets";
+import { caseStepsFor, type CaseExtra, type CaseStep } from "@bengottschalk/timer-core/cases/sets";
 import { TIMER_NAME, WCA_ID as OWNER_WCA_ID } from "@bengottschalk/content/site";
 import { confirmSolveDeletion } from "@/lib/confirm";
 import { useCarriedMemo, updateFiltered, updateMapped, type Mapped } from "@/lib/carry";
 import { useEventSolves } from "@/lib/useEventSolves";
 import { addSolve, db, deleteSolve, ensureMainSession, getMeta, setMeta, setSolveCase, setSotd, updateSolve } from "@/lib/db";
-import { collEntryFor, colorsForEvent, DEFAULT_STORED, migrateSettings, screenAverageSpecs, setGlobal, settingsForEvent, type StoredSettings } from "@/lib/settings";
+import { collEntryFor, colorsForEvent, crossEntryFor, DEFAULT_STORED, migrateSettings, screenAverageSpecs, setGlobal, settingsForEvent, type StoredSettings } from "@/lib/settings";
 import { sevenSimulPictureAlg, sevenSimulScramble, sevenSimulSteps } from "@/lib/clockSimul";
 import { generateMultiBlindScrambles } from "@/lib/scrambles";
 import { formatSolve } from "@/lib/format";
@@ -204,12 +204,13 @@ export default function TimerApp({ authEnabled }: { authEnabled: boolean }) {
   const usesTimer = event.kind !== "fewest-moves" && settings.entry === "timer";
   const scrambleText = event.kind === "multi-blind" ? (mbldScrambles ? mbldScrambles.join("\n") : null) : scramble.scramble;
 
-  // COLL (after OLL 21–27) only when asked for; its stats whenever it's asked for or any solve here has one.
+  // The cross and COLL (after OLL 21–27) only when asked for; their stats whenever they're asked for or any solve here has one.
+  const askCross = crossEntryFor(settings, activeEventId);
   const askColl = collEntryFor(settings, activeEventId);
-  const caseSteps = caseStepsFor(activeEventId, { coll: askColl });
+  const caseSteps = caseStepsFor(activeEventId, { cross: askCross, coll: askColl });
   const askCases = settings.caseEntry && caseSteps.length > 0;
-  const statsColl = askColl || viewSolves.some((solve) => solve.cases?.some((entry) => entry.set === "coll"));
-  const caseStatsSteps = caseStepsFor(activeEventId, { coll: statsColl });
+  const taggedSets = useMemo(() => new Set(viewSolves.flatMap((solve) => solve.cases?.map((entry) => entry.set) ?? [])), [viewSolves]);
+  const caseStatsSteps = caseStepsFor(activeEventId, { cross: askCross || taggedSets.has("cross"), coll: askColl || taggedSets.has("coll") });
   const save = useCallback(async (input: Parameters<typeof addSolve>[0]) => {
     const saved = await addSolve(input);
     setCasePromptId(askCases ? saved.id : null);
@@ -416,10 +417,10 @@ export default function TimerApp({ authEnabled }: { authEnabled: boolean }) {
   // Only for the solve just done here, while it's still the latest (not after a delete or switching events).
   const casePromptSolve = casePromptId !== null && lastHomeSolve?.id === casePromptId && askCases ? lastHomeSolve : null;
   const closeCasePrompt = useCallback(() => setCasePromptId(null), []);
-  const pickCase = useCallback((step: CaseStep, key: string | null) => {
+  const pickCase = useCallback((step: CaseStep, key: string | null, extra?: CaseExtra) => {
     if (!casePromptSolve) return;
     // A pick that can't go with the other layer's case clears that one (the picker only offers ones that can).
-    void setSolveCase(casePromptSolve.id, step, key);
+    void setSolveCase(casePromptSolve.id, step, key, extra);
   }, [casePromptSolve]);
   // Clock can be shown as 7-simul in the solver's pin order. The WCA scramble (the same position) is still what's
   // saved and sent to a phone; the picture shows the side facing the solver when their 7-simul scramble is done.

@@ -15,7 +15,8 @@ import { formatDateTime, formatDay, formatSolveWithPoints, multiPointsText } fro
 import Modal from "./Modal";
 import type { ColorScheme } from "@/lib/colorSchemes";
 import ScrambleImage from "./ScrambleImage";
-import { CASE_SETS, caseDef, caseFor, caseSetsLabel, caseStepsFor, pairedSets, stepApplies, type CaseStep, type SolveCase } from "@bengottschalk/timer-core/cases/sets";
+import { CASE_SETS, caseDef, caseFor, caseSetsLabel, caseStepsFor, pairedSets, stepApplies, type CaseExtra, type CaseStep, type SolveCase } from "@bengottschalk/timer-core/cases/sets";
+import { crossLabel } from "@/lib/cases";
 import CasePicker from "./CasePicker";
 import CasePicture from "./CasePicture";
 
@@ -266,11 +267,11 @@ function SolveCases({ solve, editable, scheme }: { solve: Solve; editable: boole
   const extra = (solve.cases ?? []).filter((entry) => entry.set in CASE_SETS && !eventSteps.some((step) => step.set === entry.set && step.layer === entry.layer));
   const steps: CaseStep[] = [...eventSteps, ...extra.map((entry) => ({ set: entry.set, ...(entry.layer ? { layer: entry.layer } : {}) }))];
   if (steps.length === 0) return null;
-  const save = (step: CaseStep, key: string | null) => {
+  const save = (step: CaseStep, key: string | null, more?: CaseExtra) => {
     // Named in full for the 3×3's sets ("OLL 33"), by key for Square-1's layers ("kite").
     const because = key === null ? key : step.layer ? key : caseDef(step.set, key)?.name ?? key;
     setCleared(null);
-    void setSolveCase(solve.id, step, key).then((gone) => setCleared(gone && because !== null ? { entry: gone, because } : null));
+    void setSolveCase(solve.id, step, key, more).then((gone) => setCleared(gone && because !== null ? { entry: gone, because } : null));
   };
   // Parity, from both PBL layers' cases.
   const parity = pairedSets(steps).flatMap((set) => {
@@ -298,7 +299,7 @@ function SolveCases({ solve, editable, scheme }: { solve: Solve; editable: boole
                 <span className={`${step.layer ? "w-20" : "w-12"} text-muted`}>{set.name}{step.layer && ` ${step.layer}`}</span>
                 {def ? <CasePicture set={set} def={def} layer={step.layer} scheme={scheme} className="size-9" /> : <span className="size-9" />}
                 <span className="grow">
-                  {def ? def.name : entry ? entry.case : <span className="text-muted">Not tagged</span>}
+                  {entry && step.set === "cross" ? crossLabel(entry, scheme) : def ? def.name : entry ? entry.case : <span className="text-muted">Not tagged</span>}
                   {def?.nickname && <span className="text-muted"> · {def.nickname}</span>}
                   {entry?.source === "detected" && <span className="badge badge-ghost badge-xs ml-1">detected</span>}
                 </span>

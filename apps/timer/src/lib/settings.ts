@@ -48,6 +48,12 @@ export interface Settings {
    * for the other events with COLL (see collEntryFor).
    */
   collEntry: boolean | null;
+  /**
+   * With caseEntry, ask first for the cross's color (and whether it was an
+   * x-cross). null: the default, on for 3×3 and off for the other events with
+   * a cross step (see crossEntryFor).
+   */
+  crossEntry: boolean | null;
 }
 
 /** The averages the timer screen shows by default, by event format. Single-result events (Multi-Blind) have none. */
@@ -93,10 +99,11 @@ export const DEFAULT_SETTINGS: Settings = {
   clockPinOrder: DEFAULT_PIN_ORDER,
   caseEntry: false,
   collEntry: null,
+  crossEntry: null,
 };
 
 /** Settings an event can set for itself; the rest apply to every event. */
-export const EVENT_SETTINGS = ["inspection", "holdMs", "hideRunningTime", "entry", "bldMemoSplit", "showScrambleImage", "screenAverages", "caseEntry", "collEntry"] as const;
+export const EVENT_SETTINGS = ["inspection", "holdMs", "hideRunningTime", "entry", "bldMemoSplit", "showScrambleImage", "screenAverages", "caseEntry", "collEntry", "crossEntry"] as const;
 export type EventSettingKey = (typeof EVENT_SETTINGS)[number];
 
 /** What one event sets differently from all events. `colors` is for the event's own puzzle family. */
@@ -168,6 +175,9 @@ export function settingsForEvent(stored: StoredSettings, eventId: string): Event
 
 /** Whether to ask for the COLL on an event (its own setting, or the default: on for 3×3 only). */
 export const collEntryFor = (settings: Pick<Settings, "collEntry">, eventId: string): boolean => settings.collEntry ?? eventId === "333";
+
+/** Whether to ask for the cross on an event (its own setting, or the default: on for 3×3 only). */
+export const crossEntryFor = (settings: Pick<Settings, "crossEntry">, eventId: string): boolean => settings.crossEntry ?? eventId === "333";
 
 /** The scramble picture colors for an event: its family's global colors, with the event's own on top. */
 export function colorsForEvent(stored: StoredSettings, eventId: string, eventColors = stored.events[eventId]?.colors): ColorScheme {

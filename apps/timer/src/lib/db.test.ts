@@ -32,4 +32,12 @@ describe("setSolveCase", () => {
     expect(cleared).toMatchObject({ set: "coll", case: "AS2" });
     expect((await db.solves.get(solve.id))?.cases?.map((entry) => entry.set)).toEqual(["oll"]);
   });
+
+  it("saves the cross as its face, with x-cross when it was one", async () => {
+    const solve = await newSolve();
+    await setSolveCase(solve.id, { set: "cross" }, "D", { xcross: true });
+    expect((await db.solves.get(solve.id))?.cases).toEqual([{ set: "cross", case: "D", source: "manual", xcross: true }]);
+    await setSolveCase(solve.id, { set: "cross" }, "F");
+    expect((await db.solves.get(solve.id))?.cases).toEqual([{ set: "cross", case: "F", source: "manual" }]);
+  });
 });

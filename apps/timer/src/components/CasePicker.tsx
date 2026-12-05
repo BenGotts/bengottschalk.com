@@ -3,8 +3,10 @@
 import { Fragment, useEffect, useRef, useState } from "react";
 import { FaXmark } from "react-icons/fa6";
 import {
-  allowedCases, CASE_SETS, caseFor, expectedCases, matchTyped, stepApplies, withCaseChecked, type CaseDef, type CaseStep, type SolveCase,
+  allowedCases, CASE_SETS, caseFor, expectedCases, matchTyped, stepApplies, withCaseChecked, type CaseDef, type CaseExtra, type CaseStep, type SolveCase,
 } from "@bengottschalk/timer-core/cases/sets";
+import { crossFaceTyped } from "@bengottschalk/timer-core/cases/cross";
+import { crossColorNames } from "@/lib/cases";
 import type { ColorScheme } from "@/lib/colorSchemes";
 import { isTextEntry } from "@/lib/useTimer";
 import CasePicture from "./CasePicture";
@@ -16,8 +18,8 @@ interface Props {
   cases: readonly SolveCase[] | null | undefined;
   /** The event's picture colors. */
   scheme: ColorScheme;
-  /** Saves a pick (null: none for that step). */
-  onPick: (step: CaseStep, key: string | null) => void;
+  /** Saves a pick (null: none for that step); for the cross, with whether it was an x-cross. */
+  onPick: (step: CaseStep, key: string | null, extra?: CaseExtra) => void;
   /** Done with every step, or closed. */
   onClose: () => void;
   /** In a dialog the picker takes keys there; on the timer screen, only while no dialog is open. */
@@ -34,7 +36,8 @@ const blur = (e: React.MouseEvent<HTMLButtonElement>) => e.currentTarget.blur();
  * typed or go on without one, Escape to close. Only cases that go with the
  * other layer's are offered (Square-1's OBL: an L top leaves L and line), and
  * when just one does it's picked already (still as a manual pick, and
- * changeable); COLL comes up only after an OLL that leaves the cross
+ * changeable). The cross is a color tile (typed by the color's first letter)
+ * with an x-cross toggle ("x"). COLL comes up only after an OLL that leaves the cross
  * oriented, with that OLL's cases, and after a COLL the PLLs it should leave
  * come first. It never takes the space bar, so the timer can start the next
  * solve.
@@ -45,8 +48,12 @@ export default function CasePicker({ steps, cases: savedCases, scheme, onPick, o
   // Every case, not just the ones that go with the other layer's (to fix that one: picking one clears it).
   const [showAll, setShowAll] = useState(false);
   // Picks made here, over the saved cases until the save comes back, so the next step (COLL after an OLL) knows them.
-  const [picks, setPicks] = useState<{ step: CaseStep; key: string | null }[]>([]);
-  const cases = picks.reduce<readonly SolveCase[] | null | undefined>((so, p) => withCaseChecked(so, p.step, p.key).cases, savedCases);
+  const [picks, setPicks] = useState<{ step: CaseStep; key: string | null; extra: CaseExtra }[]>([]);
+  const cases = picks.reduce<readonly SolveCase[] | null | undefined>((so, p) => withCaseChecked(so, p.step, p.key, "manual", p.extra).cases, savedCases);
+  // For the cross: whether it was an x-cross, saved with the color picked.
+  const [xcross, setXcross] = useState(() => caseFor(savedCases, { set: "cross" })?.xcross === true);
+  const colorNames = crossColorNames(scheme);
+  const colorByKey: Partial<Record<string, string>> = colorNames;
   const step = steps[index];
   const set = step ? CASE_SETS[step.set] : null;
   const picked = step ? caseFor(cases, step)?.case : undefined;
@@ -70,15 +77,16 @@ export default function CasePicker({ steps, cases: savedCases, scheme, onPick, o
   const next = () => advance(cases);
   const pick = (key: string | null) => {
     if (!step) return;
-    onPick(step, key);
-    setPicks([...picks, { step, key }]);
-    advance(withCaseChecked(cases, step, key).cases);
+    const extra: CaseExtra = step.set === "cross" ? { xcross } : {};
+    onPick(step, key, extra);
+    setPicks([...picks, { step, key, extra }]);
+    advance(withCaseChecked(cases, step, key, "manual", extra).cases);
   };
 
   // The latest of everything the key handler needs, so it's bound once.
-  const latest = useRef({ set, allowed, typed, match, pick, next, onClose });
+  const latest = useRef({ set, allowed, typed, match, pick, next, onClose, colorNames });
   useEffect(() => {
-    latest.current = { set, allowed, typed, match, pick, next, onClose };
+    latest.current = { set, allowed, typed, match, pick, next, onClose, colorNames };
   });
 
   // The one case that can go with the other layer's: picked already, but the step still shows so it can be seen.
@@ -96,7 +104,7 @@ export default function CasePicker({ steps, cases: savedCases, scheme, onPick, o
     const onKey = (e: KeyboardEvent) => {
       if (e.ctrlKey || e.metaKey || e.altKey || e.repeat || isTextEntry(e.target)) return;
       if (!inDialog && document.querySelector("dialog[open]")) return;
-      const { set: current, allowed: only, typed: text, match: matched, pick: choose, next: skip, onClose: close } = latest.current;
+      const { set: current, allowed: only, typed: text, match: matched, pick: choose, next: skip, onClose: close, colorNames: names } = latest.current;
       if (!current) return;
       if (e.key === "Escape") {
         // In a dialog, Escape closes the dialog itself.
@@ -110,6 +118,14 @@ export default function CasePicker({ steps, cases: savedCases, scheme, onPick, o
       } else if (e.key === "Backspace") {
         e.preventDefault();
         setTyped(text.slice(0, -1));
+      } else if (current.id === "cross" && /^[a-z]$/i.test(e.key)) {
+        // The cross: "x" for an x-cross, a color's first letter (or a face's) for the color.
+        e.preventDefault();
+        if (e.key.toLowerCase() === "x") setXcross((on) => !on);
+        else {
+          const face = crossFaceTyped(e.key, names);
+          if (face) choose(face);
+        }
       } else if (/^[a-z0-9]$/i.test(e.key)) {
         e.preventDefault();
         // What's typed so far plus this key, or (when that names nothing) this key on its own.
@@ -150,9 +166,16 @@ export default function CasePicker({ steps, cases: savedCases, scheme, onPick, o
       <div className="flex shrink-0 items-center gap-2">
         <h3 className="font-semibold">{set.name}{step.layer && ` (${step.layer})`}</h3>
         {shown.length > 1 && <span className="text-xs text-muted">{position} of {shown.length}</span>}
-        <span className="timer-digits min-w-12 rounded-field bg-base-300 px-2 py-0.5 text-sm" aria-live="polite" title="Type a case">
-          {typed || <span className="text-muted">{set.typeHint}…</span>}
-        </span>
+        {set.id === "cross" ? (
+          <label className="flex cursor-pointer items-center gap-1.5 text-sm">
+            <input type="checkbox" className="toggle toggle-xs toggle-primary" checked={xcross} onChange={(e) => setXcross(e.target.checked)} />
+            X-cross <kbd className="kbd kbd-xs hidden lg:inline-flex">x</kbd>
+          </label>
+        ) : (
+          <span className="timer-digits min-w-12 rounded-field bg-base-300 px-2 py-0.5 text-sm" aria-live="polite" title="Type a case">
+            {typed || <span className="text-muted">{set.typeHint}…</span>}
+          </span>
+        )}
         <span className="ml-auto" />
         <button type="button" className="btn btn-ghost btn-xs" onClick={(e) => { blur(e); next(); }}>
           {step.set === "coll" ? "No COLL" : last ? "Done" : "Next"} <kbd className="kbd kbd-xs hidden lg:inline-flex">Enter</kbd>
@@ -198,11 +221,11 @@ export default function CasePicker({ steps, cases: savedCases, scheme, onPick, o
                       type="button"
                       className={`flex w-14 flex-col items-center rounded-field border p-0.5 text-[0.6875rem] leading-tight transition-opacity ${chosen ? "border-primary bg-primary/15" : "border-transparent hover:bg-base-300"} ${dim ? "opacity-30" : ""}`}
                       aria-pressed={chosen}
-                      title={def.nickname ? `${def.name} (${def.nickname})` : def.name}
+                      title={set.id === "cross" ? `${colorByKey[def.key] ?? def.key} cross (${def.key} in the scramble)` : def.nickname ? `${def.name} (${def.nickname})` : def.name}
                       onClick={(e) => { blur(e); pick(def.key); }}
                     >
                       <CasePicture set={set} def={def} layer={step.layer} scheme={scheme} className="size-11" />
-                      <span>{def.group === "skip" ? "Skip" : def.key}{def.aliases && <span className="text-muted"> {def.aliases[0]}</span>}</span>
+                      <span className={set.id === "cross" ? "capitalize" : undefined}>{set.id === "cross" ? colorByKey[def.key] ?? def.key : def.group === "skip" ? "Skip" : def.key}{def.aliases && <span className="text-muted"> {def.aliases[0]}</span>}</span>
                     </button>
                   );
                 })}

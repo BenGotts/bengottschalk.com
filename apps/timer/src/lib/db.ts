@@ -12,7 +12,7 @@ import type { Solve, TimingMethod } from "@bengottschalk/timer-core/solve";
 import { createMainSession, deleteBranch, deletingKeepsSolves, mainSessionId, type TimerSession } from "@bengottschalk/timer-core/sessions";
 import { withMarkEvents, type DatedSotdMark, type SotdMark } from "@bengottschalk/timer-core/sotd";
 import { uuidv7 } from "@bengottschalk/timer-core/id";
-import { withCaseChecked, type CaseStep, type SolveCase } from "@bengottschalk/timer-core/cases/sets";
+import { withCaseChecked, type CaseExtra, type CaseStep, type SolveCase } from "@bengottschalk/timer-core/cases/sets";
 
 interface MetaEntry {
   key: string;
@@ -167,12 +167,13 @@ export async function updateSolve(id: string, changes: Partial<Omit<Solve, "id">
  * after another (an OLL, then its COLL) each build on the last instead of
  * the second overwriting the first from a copy read before the first saved.
  * Returns the case cleared because it couldn't go with this one, if any.
+ * `extra`: for the cross, whether it was an x-cross.
  */
-export async function setSolveCase(id: string, step: CaseStep, key: string | null): Promise<SolveCase | null> {
+export async function setSolveCase(id: string, step: CaseStep, key: string | null, extra: CaseExtra = {}): Promise<SolveCase | null> {
   return db.transaction("rw", db.solves, async () => {
     const solve = await db.solves.get(id);
     if (!solve) return null;
-    const next = withCaseChecked(solve.cases, step, key);
+    const next = withCaseChecked(solve.cases, step, key, "manual", extra);
     await db.solves.update(id, { cases: next.cases, updatedAt: Date.now() });
     return next.cleared;
   });

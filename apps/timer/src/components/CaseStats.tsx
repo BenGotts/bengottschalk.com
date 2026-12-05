@@ -3,8 +3,10 @@
 import { memo, useMemo, useState } from "react";
 import { CASE_SETS, caseSetsLabel, pairedSets, type CaseSet, type CaseStep } from "@bengottschalk/timer-core/cases/sets";
 import {
-  casePairStats, caseSetStats, collPllStats, parityStats, type CaseCount, type CasePairCount, type CasePairStats, type CaseSetStats, type CollPllStats, type ParityStats,
+  casePairStats, caseSetStats, collPllStats, crossStats, parityStats, type CaseCount, type CasePairCount, type CasePairStats, type CaseSetStats, type CollPllStats,
+  type CrossStats, type ParityStats,
 } from "@bengottschalk/timer-core/cases/stats";
+import { crossColorNames, faceColor } from "@/lib/cases";
 import type { Solve } from "@bengottschalk/timer-core/solve";
 import type { Precision } from "@bengottschalk/timer-core/time";
 import type { ColorScheme } from "@/lib/colorSchemes";
@@ -14,7 +16,7 @@ import Modal from "./Modal";
 
 interface Props {
   eventId: string;
-  /** The event's case steps (OLL, COLL, PLL; Square-1's OBL and PBL top and bottom). */
+  /** The event's case steps (cross, OLL, COLL, PLL; Square-1's OBL and PBL top and bottom). */
   steps: readonly CaseStep[];
   /** The solves the stats are worked out from (the session, filtered). */
   solves: Solve[];
@@ -39,6 +41,7 @@ function CaseStats({ eventId, steps, solves, precision, scheme, asking }: Props)
   const all = useMemo(() => steps.map((step) => ({ step, stats: caseSetStats(solves, CASE_SETS[step.set], step.layer) })), [steps, solves]);
   const pairs = useMemo(() => pairedSets(steps).map((set) => ({ set, stats: casePairStats(solves, set) })), [steps, solves]);
   const parity = useMemo(() => pairedSets(steps).filter((set) => set.parity).map((set) => ({ set, stats: parityStats(solves, set) })), [steps, solves]);
+  const cross = useMemo(() => (steps.some((step) => step.set === "cross") ? crossStats(solves) : null), [steps, solves]);
   const afterColl = useMemo(() => (steps.some((step) => step.set === "coll") && steps.some((step) => step.set === "pll") ? collPllStats(solves) : null), [steps, solves]);
   if (!asking && all.every(({ stats }) => stats.tagged === 0)) return null;
   const title = `${caseSetsLabel(steps)} cases`;
@@ -53,7 +56,9 @@ function CaseStats({ eventId, steps, solves, precision, scheme, asking }: Props)
         {all.map(({ step, stats }) => (
           <li key={stepLabel(step)} className="flex justify-between">
             <span className="text-muted">{stepLabel(step)}</span>
-            <span>{stats.tagged} tagged · {stats.cases.length - stats.unseen.length}/{stats.cases.length} seen</span>
+            {step.set === "cross" && cross
+              ? <span>{cross.tagged} tagged{cross.xcrossRate !== null && ` · ${percent(cross.xcrossRate)} x-cross`}</span>
+              : <span>{stats.tagged} tagged · {stats.cases.length - stats.unseen.length}/{stats.cases.length} seen</span>}
           </li>
         ))}
         {parity.map(({ set, stats }) => stats.tagged > 0 && (
@@ -70,7 +75,7 @@ function CaseStats({ eventId, steps, solves, precision, scheme, asking }: Props)
         )}
       </ul>
       <Modal open={open} onClose={() => setOpen(false)} title={title} wide>
-        <CaseStatsDetails eventId={eventId} all={all} pairs={pairs} parity={parity} afterColl={afterColl} precision={precision} scheme={scheme} />
+        <CaseStatsDetails eventId={eventId} all={all} pairs={pairs} parity={parity} afterColl={afterColl} cross={cross} precision={precision} scheme={scheme} />
       </Modal>
     </div>
   );
@@ -103,12 +108,13 @@ type Tab =
   | { kind: "parity"; label: string; entry: { set: CaseSet; stats: ParityStats } }
   | { kind: "afterColl"; label: string; stats: CollPllStats };
 
-function CaseStatsDetails({ eventId, all, pairs, parity, afterColl, precision, scheme }: {
+function CaseStatsDetails({ eventId, all, pairs, parity, afterColl, cross, precision, scheme }: {
   eventId: string;
   all: { step: CaseStep; stats: CaseSetStats }[];
   pairs: { set: CaseSet; stats: CasePairStats }[];
   parity: { set: CaseSet; stats: ParityStats }[];
   afterColl: CollPllStats | null;
+  cross: CrossStats | null;
   precision: Precision;
   scheme: ColorScheme;
 }) {
@@ -134,7 +140,7 @@ function CaseStatsDetails({ eventId, all, pairs, parity, afterColl, precision, s
             </button>
           ))}
         </div>
-        {(shown.kind === "step" || onPairs) && <label className="ml-auto flex items-center gap-2 text-sm">
+        {((shown.kind === "step" && shown.entry.step.set !== "cross") || onPairs) && <label className="ml-auto flex items-center gap-2 text-sm">
           <span className="text-muted">Sort</span>
           {/* Pairs have no order of their own, so "Case" sorts them by most seen. */}
           <select className="select select-sm w-auto" value={onPairs && sort === "case" ? "count" : sort} onChange={(e) => isSort(e.target.value) && setSort(e.target.value)}>
@@ -142,7 +148,8 @@ function CaseStatsDetails({ eventId, all, pairs, parity, afterColl, precision, s
           </select>
         </label>}
       </div>
-      {shown.kind === "step" && <StepDetails eventId={eventId} {...shown.entry} sort={sort} precision={precision} scheme={scheme} />}
+      {shown.kind === "step" && shown.entry.step.set === "cross" && cross && <CrossDetails eventId={eventId} stats={cross} precision={precision} scheme={scheme} />}
+      {shown.kind === "step" && shown.entry.step.set !== "cross" && <StepDetails eventId={eventId} {...shown.entry} sort={sort} precision={precision} scheme={scheme} />}
       {shown.kind === "pairs" && <PairDetails eventId={eventId} {...shown.entry} sort={sort === "case" ? "count" : sort} precision={precision} />}
       {shown.kind === "parity" && <ParityDetails eventId={eventId} {...shown.entry} precision={precision} />}
       {shown.kind === "afterColl" && <AfterCollDetails eventId={eventId} stats={shown.stats} precision={precision} />}
@@ -277,6 +284,72 @@ function ParityDetails({ eventId, set, stats, precision }: { eventId: string; se
                 <td className="text-right">{percent(count.count / stats.tagged)}</td>
                 <td className="text-right text-muted">50%</td>
                 <td className="text-right">{formatMean(eventId, count.meanMs, precision)}{count.dnfs > 0 && <span className="text-muted"> ({count.dnfs} DNF)</span>}</td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      )}
+    </>
+  );
+}
+
+/** The cross: how often each color was used and how it went, and x-crosses against not. */
+function CrossDetails({ eventId, stats, precision, scheme }: { eventId: string; stats: CrossStats; precision: Precision; scheme: ColorScheme }) {
+  const names = crossColorNames(scheme);
+  const used = stats.faces.filter((face) => face.count > 0);
+  const mean = (count: { meanMs: number | null; dnfs: number }) => (
+    <>{formatMean(eventId, count.meanMs, precision)}{count.dnfs > 0 && <span className="text-muted"> ({count.dnfs} DNF)</span>}</>
+  );
+  return (
+    <>
+      <p className="text-xs text-muted">
+        {stats.tagged} {stats.tagged === 1 ? "solve has its" : "solves have their"} cross tagged. Colors are your cube’s, saved as the face they were on
+        in the scramble. Times are whole solves (the timer doesn’t split steps), without DNFs.
+      </p>
+      {used.length > 0 && (
+        <table className="table table-xs">
+          <thead>
+            <tr>
+              <th scope="col">Cross</th>
+              <th scope="col" className="text-right">Solves</th>
+              <th scope="col" className="text-right">Share</th>
+              <th scope="col" className="text-right">X-crosses</th>
+              <th scope="col" className="text-right">Mean (whole solve)</th>
+            </tr>
+          </thead>
+          <tbody className="timer-digits">
+            {used.map((face) => (
+              <tr key={face.face}>
+                <td className="font-sans">
+                  <span className="mr-1.5 inline-block size-3 rounded-sm align-[-1px] ring-1 ring-base-content/20" style={{ backgroundColor: faceColor(scheme, face.face) }} />
+                  <span className="capitalize">{names[face.face]}</span>
+                </td>
+                <td className="text-right">{face.count}</td>
+                <td className="text-right">{percent(face.frequency)}</td>
+                <td className="text-right">{face.xcrosses > 0 ? `${face.xcrosses} · ${percent(face.xcrosses / face.count)}` : "–"}</td>
+                <td className="text-right">{mean(face)}</td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      )}
+      {stats.tagged > 0 && (
+        <table className="table table-xs">
+          <thead>
+            <tr>
+              <th scope="col"><span className="sr-only">X-cross</span></th>
+              <th scope="col" className="text-right">Solves</th>
+              <th scope="col" className="text-right">Share</th>
+              <th scope="col" className="text-right">Mean (whole solve)</th>
+            </tr>
+          </thead>
+          <tbody className="timer-digits">
+            {[{ label: "X-cross", count: stats.xcross }, { label: "Cross only", count: stats.noXcross }].map(({ label, count }) => (
+              <tr key={label}>
+                <td className="font-sans">{label}</td>
+                <td className="text-right">{count.count}</td>
+                <td className="text-right">{percent(count.count / stats.tagged)}</td>
+                <td className="text-right">{mean(count)}</td>
               </tr>
             ))}
           </tbody>

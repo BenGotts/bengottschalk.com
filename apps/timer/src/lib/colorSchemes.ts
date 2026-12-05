@@ -144,3 +144,19 @@ export function isDark(color: string): boolean {
   const [r, g, b] = [0, 2, 4].map((i) => Number.parseInt(full.slice(i, i + 2), 16) / 255);
   return 0.2126 * r + 0.7152 * g + 0.0722 * b < 0.2;
 }
+
+/** Names for colors, to call a scheme's colors by (the nearest one wins). */
+const NAMED: readonly [string, number, number, number][] = [
+  ["white", 255, 255, 255], ["yellow", 245, 235, 0], ["green", 40, 200, 40], ["blue", 30, 90, 255], ["red", 230, 20, 20],
+  ["orange", 255, 135, 0], ["black", 0, 0, 0], ["grey", 128, 128, 128], ["pink", 255, 120, 190], ["purple", 140, 50, 220],
+];
+
+/** What to call a color, like "white" or "orange": the nearest of a few common cube colors. */
+export function colorName(color: string): string {
+  const hex = /^#([\da-f]{3}|[\da-f]{6})$/i.exec(color)?.[1];
+  if (!hex) return color;
+  const full = hex.length === 3 ? hex.replace(/./g, (c) => c + c) : hex;
+  const [r, g, b] = [0, 2, 4].map((i) => Number.parseInt(full.slice(i, i + 2), 16));
+  const distance = ([, nr, ng, nb]: (typeof NAMED)[number]) => (r - nr) ** 2 + (g - ng) ** 2 + (b - nb) ** 2;
+  return NAMED.reduce((best, named) => (distance(named) < distance(best) ? named : best))[0];
+}

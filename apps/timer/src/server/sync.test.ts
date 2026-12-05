@@ -191,6 +191,10 @@ describe("POST /api/sync", () => {
     expect((await sync(jo, withCases("n2", [{ set: "<b>", case: "1", source: "manual" }]))).status).toBe(400);
     expect((await sync(jo, withCases("n3", [{ set: "oll", case: "1", layer: "middle", source: "manual" }]))).status).toBe(400);
     expect((await sync(jo, withCases("n4", "oll 27"))).status).toBe(400);
+    // The cross, as its face with whether it was an x-cross.
+    const cross = [{ set: "cross", case: "D", source: "manual", xcross: true }];
+    expect((await sync(jo, withCases("n5", cross))).data.changes.solves.find((s) => s.id === "n5")?.cases).toEqual(cross);
+    expect((await sync(jo, withCases("n6", [{ set: "cross", case: "D", source: "manual", xcross: "yes" }]))).status).toBe(400);
   });
 
   it("keeps a Solve of the Day for each event on the same day", async () => {

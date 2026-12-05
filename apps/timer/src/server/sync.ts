@@ -67,7 +67,7 @@ const solveRecord = z.object({
   // Any short lowercase name, so a method a newer timer adds (new hardware) still syncs.
   // Older versions don't send it: it stays as stored (see KEPT_WHEN_NOT_SENT).
   timing: z.string().regex(/^[a-z][a-z0-9-]{0,39}$/).nullable().optional(),
-  // The last-layer cases it was tagged with. Set ids, keys and sources are
+  // The cases it was tagged with (the cross, the last layer's). Set ids, keys and sources are
   // any short names, and unknown fields are kept, so cases a newer timer
   // adds (ZBLL, Square-1's layers, a smart cube's detected ones) still sync.
   // Older versions don't send it: it stays as stored (see KEPT_WHEN_NOT_SENT).
@@ -76,6 +76,8 @@ const solveRecord = z.object({
     case: z.string().regex(/^[A-Za-z0-9][A-Za-z0-9_+-]{0,39}$/),
     layer: z.enum(["top", "bottom"]).optional(),
     source: z.string().regex(/^[a-z][a-z0-9-]{0,19}$/),
+    // The cross's: whether it was an x-cross.
+    xcross: z.boolean().optional(),
   })).max(20).nullable().optional(),
   createdAt: ms,
   updatedAt: ms,

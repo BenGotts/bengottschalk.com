@@ -1,9 +1,10 @@
 import { describe, expect, it } from "vitest";
-import { colorFamilyFor, isDark, recolorSvg } from "./colorSchemes";
+import { colorFamilyFor, colorName, isDark, recolorSvg } from "./colorSchemes";
+import { crossColorNames, crossLabel } from "./cases";
 import { averageLabel } from "@bengottschalk/timer-core/stats";
 import { timerEvent } from "@bengottschalk/timer-core/events";
 import {
-  collEntryFor, DEFAULT_SETTINGS, DEFAULT_STORED, eventOverrides, migrateSettings, resetEvent, screenAverageSpecs, setEventColors, setFamilyColors, setForEvent, setGlobal, settingsForEvent,
+  collEntryFor, crossEntryFor, DEFAULT_SETTINGS, DEFAULT_STORED, eventOverrides, migrateSettings, resetEvent, screenAverageSpecs, setEventColors, setFamilyColors, setForEvent, setGlobal, settingsForEvent,
   sortAverageLabels,
 } from "./settings";
 
@@ -129,5 +130,24 @@ describe("asking for COLL", () => {
     expect(collEntryFor(settingsForEvent(on, "333oh"), "333oh")).toBe(true);
     // Saved before there was such a setting: the default.
     expect(migrateSettings({ version: 2, global: { caseEntry: true }, events: {} }).global.collEntry).toBeNull();
+  });
+});
+
+describe("asking for the cross", () => {
+  it("is on for 3×3 and off elsewhere by default, and an event's own setting wins", () => {
+    expect(crossEntryFor(settingsForEvent(DEFAULT_STORED, "333"), "333")).toBe(true);
+    expect(crossEntryFor(settingsForEvent(DEFAULT_STORED, "333oh"), "333oh")).toBe(false);
+    expect(crossEntryFor(settingsForEvent(setForEvent(DEFAULT_STORED, "333", "crossEntry", false), "333"), "333")).toBe(false);
+    expect(crossEntryFor(settingsForEvent(setForEvent(DEFAULT_STORED, "333oh", "crossEntry", true), "333oh"), "333oh")).toBe(true);
+  });
+
+  it("names the cross by the person's colors", () => {
+    expect(crossColorNames({})).toEqual({ U: "white", D: "yellow", F: "green", B: "blue", R: "red", L: "orange" });
+    expect(crossColorNames({ U: "#ffff00", D: "#ffffff" })).toMatchObject({ U: "yellow", D: "white" });
+    expect(crossLabel({ case: "D" }, {})).toBe("Yellow cross");
+    expect(crossLabel({ case: "U", xcross: true }, {})).toBe("White x-cross");
+    expect(crossLabel({ case: "Q" }, {})).toBe("Q cross");
+    expect(colorName("#111111")).toBe("black");
+    expect(colorName("not a color")).toBe("not a color");
   });
 });
