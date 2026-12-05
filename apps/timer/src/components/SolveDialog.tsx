@@ -15,7 +15,7 @@ import { formatDateTime, formatDay, formatSolveWithPoints, multiPointsText } fro
 import Modal from "./Modal";
 import type { ColorScheme } from "@/lib/colorSchemes";
 import ScrambleImage from "./ScrambleImage";
-import { CASE_SETS, caseDef, caseFor, caseSetsLabel, caseStepsFor, pairedSets, withCaseChecked, type CaseStep, type SolveCase } from "@bengottschalk/timer-core/cases/sets";
+import { CASE_SETS, caseDef, caseFor, caseSetsLabel, caseStepsFor, pairedSets, stepApplies, withCaseChecked, type CaseStep, type SolveCase } from "@bengottschalk/timer-core/cases/sets";
 import CasePicker from "./CasePicker";
 import CasePicture from "./CasePicture";
 
@@ -254,19 +254,23 @@ function SolveDetails({ solve, onClose, precision, sotdByEventDay, sotdEnabled, 
  * The solve's cases (on events that have them, or any solve already
  * tagged): each step's case, with a picker to add or change it, and for
  * Square-1 whether the PBL cases mean parity. A change that can't go with
- * the other layer's case clears that one, and says so.
+ * the other layer's case clears that one, and says so; so does an OLL that
+ * can't lead to the COLL tagged. The COLL row shows after an OLL that leaves
+ * the cross oriented (21–27), or when there's a COLL.
  */
 function SolveCases({ solve, editable, scheme }: { solve: Solve; editable: boolean; scheme: ColorScheme }) {
   const [picking, setPicking] = useState<CaseStep | null>(null);
   const [cleared, setCleared] = useState<{ entry: SolveCase; because: string } | null>(null);
-  const eventSteps = caseStepsFor(solve.eventId);
+  const eventSteps = caseStepsFor(solve.eventId).filter((step) => stepApplies(solve.cases, step) || caseFor(solve.cases, step));
   // Steps from the event, plus any the solve has that the event doesn't ask for (tagged elsewhere, or by a newer timer).
   const extra = (solve.cases ?? []).filter((entry) => entry.set in CASE_SETS && !eventSteps.some((step) => step.set === entry.set && step.layer === entry.layer));
   const steps: CaseStep[] = [...eventSteps, ...extra.map((entry) => ({ set: entry.set, ...(entry.layer ? { layer: entry.layer } : {}) }))];
   if (steps.length === 0) return null;
   const save = (step: CaseStep, key: string | null) => {
     const next = withCaseChecked(solve.cases, step, key);
-    setCleared(next.cleared && key !== null ? { entry: next.cleared, because: key } : null);
+    // Named in full for the 3×3's sets ("OLL 33"), by key for Square-1's layers ("kite").
+    const because = key === null ? key : step.layer ? key : caseDef(step.set, key)?.name ?? key;
+    setCleared(next.cleared && because !== null ? { entry: next.cleared, because } : null);
     void updateSolve(solve.id, { cases: next.cases });
   };
   // Parity, from both PBL layers' cases.
@@ -292,7 +296,7 @@ function SolveCases({ solve, editable, scheme }: { solve: Solve; editable: boole
             const def = entry ? caseDef(entry.set, entry.case) : undefined;
             return (
               <li key={`${step.set}-${step.layer ?? ""}`} className="flex items-center gap-2 text-sm">
-                <span className={`${step.layer ? "w-20" : "w-10"} text-muted`}>{set.name}{step.layer && ` ${step.layer}`}</span>
+                <span className={`${step.layer ? "w-20" : "w-12"} text-muted`}>{set.name}{step.layer && ` ${step.layer}`}</span>
                 {def ? <CasePicture set={set} def={def} layer={step.layer} scheme={scheme} className="size-9" /> : <span className="size-9" />}
                 <span className="grow">
                   {def ? def.name : entry ? entry.case : <span className="text-muted">Not tagged</span>}

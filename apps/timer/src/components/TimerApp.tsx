@@ -16,7 +16,7 @@ import { confirmSolveDeletion } from "@/lib/confirm";
 import { useCarriedMemo, updateFiltered, updateMapped, type Mapped } from "@/lib/carry";
 import { useEventSolves } from "@/lib/useEventSolves";
 import { addSolve, db, deleteSolve, ensureMainSession, getMeta, setMeta, setSotd, updateSolve } from "@/lib/db";
-import { colorsForEvent, DEFAULT_STORED, migrateSettings, screenAverageSpecs, setGlobal, settingsForEvent, type StoredSettings } from "@/lib/settings";
+import { collEntryFor, colorsForEvent, DEFAULT_STORED, migrateSettings, screenAverageSpecs, setGlobal, settingsForEvent, type StoredSettings } from "@/lib/settings";
 import { sevenSimulPictureAlg, sevenSimulScramble, sevenSimulSteps } from "@/lib/clockSimul";
 import { generateMultiBlindScrambles } from "@/lib/scrambles";
 import { formatSolve } from "@/lib/format";
@@ -204,8 +204,12 @@ export default function TimerApp({ authEnabled }: { authEnabled: boolean }) {
   const usesTimer = event.kind !== "fewest-moves" && settings.entry === "timer";
   const scrambleText = event.kind === "multi-blind" ? (mbldScrambles ? mbldScrambles.join("\n") : null) : scramble.scramble;
 
-  const caseSteps = caseStepsFor(activeEventId);
+  // COLL (after OLL 21–27) only when asked for; its stats whenever it's asked for or any solve here has one.
+  const askColl = collEntryFor(settings, activeEventId);
+  const caseSteps = caseStepsFor(activeEventId, { coll: askColl });
   const askCases = settings.caseEntry && caseSteps.length > 0;
+  const statsColl = askColl || viewSolves.some((solve) => solve.cases?.some((entry) => entry.set === "coll"));
+  const caseStatsSteps = caseStepsFor(activeEventId, { coll: statsColl });
   const save = useCallback(async (input: Parameters<typeof addSolve>[0]) => {
     const saved = await addSolve(input);
     setCasePromptId(askCases ? saved.id : null);
@@ -638,7 +642,7 @@ export default function TimerApp({ authEnabled }: { authEnabled: boolean }) {
           </div>
           <div className={`lg:block ${shownView === "stats" ? "" : "hidden"}`}>
             <StatsPanel eventId={activeEventId} format={event.format} stats={stats} solves={viewSolves} precision={settings.precision} onOpenAverage={openAverage} onOpenSolve={openSolveAt} />
-            {caseSteps.length > 0 && <CaseStats eventId={activeEventId} steps={caseSteps} solves={viewSolves} precision={settings.precision} scheme={scheme} asking={settings.caseEntry} />}
+            {caseStatsSteps.length > 0 && <CaseStats eventId={activeEventId} steps={caseStatsSteps} solves={viewSolves} precision={settings.precision} scheme={scheme} asking={settings.caseEntry} />}
           </div>
           {/* Only worth tabs when there's Solve of the Day to switch to. */}
           <div role="tablist" className={`tabs tabs-box tabs-sm hidden ${sotdEnabled ? "lg:flex" : ""}`}>

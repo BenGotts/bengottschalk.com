@@ -5,11 +5,11 @@ import { FaArrowRotateLeft, FaPlus, FaXmark } from "react-icons/fa6";
 import { timerEvent, type EventFormat } from "@bengottschalk/timer-core/events";
 import { parseAverageLabel } from "@bengottschalk/timer-core/stats";
 import { localDate } from "@bengottschalk/timer-core/zone";
-import { caseSetsLabel, caseStepsFor } from "@bengottschalk/timer-core/cases/sets";
+import { caseSetsLabel, caseStepsFor, offersColl } from "@bengottschalk/timer-core/cases/sets";
 import { COLOR_FAMILIES, colorFamilyFor, type ColorFamily, type ColorScheme } from "@/lib/colorSchemes";
 import { exportBackup, importBackup } from "@/lib/db";
 import {
-  DEFAULT_SCREEN_AVERAGES, eventOverrides, resetEvent, SCREEN_AVERAGE_CHOICES, setEventColors, setFamilyColors, setForEvent, setGlobal, settingsForEvent, sortAverageLabels,
+  collEntryFor, DEFAULT_SCREEN_AVERAGES, eventOverrides, resetEvent, SCREEN_AVERAGE_CHOICES, setEventColors, setFamilyColors, setForEvent, setGlobal, settingsForEvent, sortAverageLabels,
   type EventSettingKey, type Settings, type StoredSettings,
 } from "@/lib/settings";
 import { AccountSettings } from "./Account";
@@ -131,13 +131,23 @@ function SettingsPanelInner({ stored, eventId, onChange, onImportCsTimer, authEn
         {(scope === "all" || caseStepsFor(eventId).length > 0) && (
           <>
             <Toggle
-              label={scope === "all" || caseStepsFor(eventId).length === 0 ? "Ask for the cases you got after a solve" : `Ask for the ${caseSetsLabel(caseStepsFor(eventId))} after a solve`}
+              label={scope === "all" || caseStepsFor(eventId).length === 0 ? "Ask for the cases you got after a solve" : `Ask for the ${caseSetsLabel(caseStepsFor(eventId, { coll: false }))} after a solve`}
               checked={shown.caseEntry}
               onChange={(v) => setPerEvent("caseEntry", v)}
               own={own("caseEntry")}
             />
+            {scope === "event" && offersColl(eventId) && shown.caseEntry && (
+              <Toggle
+                label="Ask for COLL after a cross-solved OLL"
+                checked={collEntryFor(shown, eventId)}
+                onChange={(v) => setPerEvent("collEntry", v)}
+                own={own("collEntry")}
+              />
+            )}
             <p className="text-xs text-muted">
-              3×3 and One-Handed: OLL and PLL (type an OLL’s number or a PLL’s name). Square-1: OBL and PBL for each layer, top then bottom (type an OBL’s name, “lkite” for left kite, or a PBL’s Makanaming name).
+              3×3 and One-Handed: OLL and PLL (type an OLL’s number or a PLL’s name), and after OLL 21–27 the COLL if you did one (type “pi3”, “as2”; Enter if you didn’t).
+              COLL is on for 3×3 and off for One-Handed unless you change it in that event’s own settings.
+              Square-1: OBL and PBL for each layer, top then bottom (type an OBL’s name, “lkite” for left kite, or a PBL’s Makanaming name).
               Pick the cases you got from pictures, or type them; starting the next solve closes it. Stats show how each case goes.
             </p>
           </>

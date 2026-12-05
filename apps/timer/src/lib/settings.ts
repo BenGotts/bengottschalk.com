@@ -42,6 +42,12 @@ export interface Settings {
    * at a time on Square-1.
    */
   caseEntry: boolean;
+  /**
+   * With caseEntry, also ask for the COLL after an OLL that leaves the cross
+   * oriented (21–27), before the PLL. null: the default, on for 3×3 and off
+   * for the other events with COLL (see collEntryFor).
+   */
+  collEntry: boolean | null;
 }
 
 /** The averages the timer screen shows by default, by event format. Single-result events (Multi-Blind) have none. */
@@ -86,10 +92,11 @@ export const DEFAULT_SETTINGS: Settings = {
   clockSevenSimul: false,
   clockPinOrder: DEFAULT_PIN_ORDER,
   caseEntry: false,
+  collEntry: null,
 };
 
 /** Settings an event can set for itself; the rest apply to every event. */
-export const EVENT_SETTINGS = ["inspection", "holdMs", "hideRunningTime", "entry", "bldMemoSplit", "showScrambleImage", "screenAverages", "caseEntry"] as const;
+export const EVENT_SETTINGS = ["inspection", "holdMs", "hideRunningTime", "entry", "bldMemoSplit", "showScrambleImage", "screenAverages", "caseEntry", "collEntry"] as const;
 export type EventSettingKey = (typeof EVENT_SETTINGS)[number];
 
 /** What one event sets differently from all events. `colors` is for the event's own puzzle family. */
@@ -158,6 +165,9 @@ export function settingsForEvent(stored: StoredSettings, eventId: string): Event
   }
   return { ...merged, scheme: colorsForEvent(stored, eventId, eventColors) };
 }
+
+/** Whether to ask for the COLL on an event (its own setting, or the default: on for 3×3 only). */
+export const collEntryFor = (settings: Pick<Settings, "collEntry">, eventId: string): boolean => settings.collEntry ?? eventId === "333";
 
 /** The scramble picture colors for an event: its family's global colors, with the event's own on top. */
 export function colorsForEvent(stored: StoredSettings, eventId: string, eventColors = stored.events[eventId]?.colors): ColorScheme {

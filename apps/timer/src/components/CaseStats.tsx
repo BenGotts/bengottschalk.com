@@ -2,7 +2,9 @@
 
 import { memo, useMemo, useState } from "react";
 import { CASE_SETS, caseSetsLabel, pairedSets, type CaseSet, type CaseStep } from "@bengottschalk/timer-core/cases/sets";
-import { casePairStats, caseSetStats, parityStats, type CaseCount, type CasePairCount, type CasePairStats, type CaseSetStats, type ParityStats } from "@bengottschalk/timer-core/cases/stats";
+import {
+  casePairStats, caseSetStats, collPllStats, parityStats, type CaseCount, type CasePairCount, type CasePairStats, type CaseSetStats, type CollPllStats, type ParityStats,
+} from "@bengottschalk/timer-core/cases/stats";
 import type { Solve } from "@bengottschalk/timer-core/solve";
 import type { Precision } from "@bengottschalk/timer-core/time";
 import type { ColorScheme } from "@/lib/colorSchemes";
@@ -12,7 +14,7 @@ import Modal from "./Modal";
 
 interface Props {
   eventId: string;
-  /** The event's case steps (OLL, PLL; Square-1's OBL and PBL top and bottom). */
+  /** The event's case steps (OLL, COLL, PLL; Square-1's OBL and PBL top and bottom). */
   steps: readonly CaseStep[];
   /** The solves the stats are worked out from (the session, filtered). */
   solves: Solve[];
@@ -29,13 +31,15 @@ const percent = (share: number) => `${(share * 100).toFixed(share > 0 && share <
 /**
  * Case stats under the session's stats: how many solves are tagged and how
  * many cases have come up, opening a table of every case (and, for
- * Square-1, of the pairs the two layers make and how often it had parity).
+ * Square-1, of the pairs the two layers make and how often it had parity;
+ * with COLL, how often the PLL after it was one it should leave).
  */
 function CaseStats({ eventId, steps, solves, precision, scheme, asking }: Props) {
   const [open, setOpen] = useState(false);
   const all = useMemo(() => steps.map((step) => ({ step, stats: caseSetStats(solves, CASE_SETS[step.set], step.layer) })), [steps, solves]);
   const pairs = useMemo(() => pairedSets(steps).map((set) => ({ set, stats: casePairStats(solves, set) })), [steps, solves]);
   const parity = useMemo(() => pairedSets(steps).filter((set) => set.parity).map((set) => ({ set, stats: parityStats(solves, set) })), [steps, solves]);
+  const afterColl = useMemo(() => (steps.some((step) => step.set === "coll") && steps.some((step) => step.set === "pll") ? collPllStats(solves) : null), [steps, solves]);
   if (!asking && all.every(({ stats }) => stats.tagged === 0)) return null;
   const title = `${caseSetsLabel(steps)} cases`;
 
@@ -58,9 +62,15 @@ function CaseStats({ eventId, steps, solves, precision, scheme, asking }: Props)
             <span>{stats.parity.count}/{stats.tagged} · {percent(stats.rate ?? 0)}</span>
           </li>
         ))}
+        {afterColl && afterColl.tagged > 0 && (
+          <li className="flex justify-between" title="Solves with a COLL whose PLL was edges only (Ua, Ub, H, Z) or a skip">
+            <span className="text-muted">PLL after COLL</span>
+            <span>{afterColl.expected.count}/{afterColl.tagged} EPLL · {percent(afterColl.skipRate ?? 0)} skip</span>
+          </li>
+        )}
       </ul>
       <Modal open={open} onClose={() => setOpen(false)} title={title} wide>
-        <CaseStatsDetails eventId={eventId} all={all} pairs={pairs} parity={parity} precision={precision} scheme={scheme} />
+        <CaseStatsDetails eventId={eventId} all={all} pairs={pairs} parity={parity} afterColl={afterColl} precision={precision} scheme={scheme} />
       </Modal>
     </div>
   );
@@ -87,32 +97,44 @@ const PAIR_SORTS: Record<PairSort, (a: CasePairCount, b: CasePairCount) => numbe
   under: (a, b) => a.frequency / a.pair.probability - b.frequency / b.pair.probability,
 };
 
-function CaseStatsDetails({ eventId, all, pairs, parity, precision, scheme }: {
+type Tab =
+  | { kind: "step"; label: string; entry: { step: CaseStep; stats: CaseSetStats } }
+  | { kind: "pairs"; label: string; entry: { set: CaseSet; stats: CasePairStats } }
+  | { kind: "parity"; label: string; entry: { set: CaseSet; stats: ParityStats } }
+  | { kind: "afterColl"; label: string; stats: CollPllStats };
+
+function CaseStatsDetails({ eventId, all, pairs, parity, afterColl, precision, scheme }: {
   eventId: string;
   all: { step: CaseStep; stats: CaseSetStats }[];
   pairs: { set: CaseSet; stats: CasePairStats }[];
   parity: { set: CaseSet; stats: ParityStats }[];
+  afterColl: CollPllStats | null;
   precision: Precision;
   scheme: ColorScheme;
 }) {
   const [tab, setTab] = useState(0);
   const [sort, setSort] = useState<Sort>("case");
-  const tabs = [...all.map((entry) => stepLabel(entry.step)), ...pairs.map((entry) => `${entry.set.name} pairs`), ...parity.map(() => "Parity")];
+  const tabs: Tab[] = [
+    ...all.map((entry): Tab => ({ kind: "step", label: stepLabel(entry.step), entry })),
+    ...pairs.map((entry): Tab => ({ kind: "pairs", label: `${entry.set.name} pairs`, entry })),
+    ...parity.map((entry): Tab => ({ kind: "parity", label: "Parity", entry })),
+    ...(afterColl ? [{ kind: "afterColl", label: "PLL after COLL", stats: afterColl } as const] : []),
+  ];
   const current = Math.min(tab, tabs.length - 1);
-  const onPairs = current >= all.length;
-  const onParity = current >= all.length + pairs.length;
+  const shown = tabs[current];
+  const onPairs = shown.kind === "pairs";
 
   return (
     <div className="space-y-3">
       <div className="flex flex-wrap items-center gap-2">
         <div role="tablist" className="tabs tabs-box tabs-sm">
-          {tabs.map((label, i) => (
+          {tabs.map(({ label }, i) => (
             <button key={label} type="button" role="tab" className={`tab ${i === current ? "tab-active" : ""}`} aria-selected={i === current} onClick={() => setTab(i)}>
               {label}
             </button>
           ))}
         </div>
-        {!onParity && <label className="ml-auto flex items-center gap-2 text-sm">
+        {(shown.kind === "step" || onPairs) && <label className="ml-auto flex items-center gap-2 text-sm">
           <span className="text-muted">Sort</span>
           {/* Pairs have no order of their own, so "Case" sorts them by most seen. */}
           <select className="select select-sm w-auto" value={onPairs && sort === "case" ? "count" : sort} onChange={(e) => isSort(e.target.value) && setSort(e.target.value)}>
@@ -120,11 +142,10 @@ function CaseStatsDetails({ eventId, all, pairs, parity, precision, scheme }: {
           </select>
         </label>}
       </div>
-      {!onPairs
-        ? <StepDetails eventId={eventId} {...all[current]} sort={sort} precision={precision} scheme={scheme} />
-        : !onParity
-          ? <PairDetails eventId={eventId} {...pairs[current - all.length]} sort={sort === "case" ? "count" : sort} precision={precision} />
-          : <ParityDetails eventId={eventId} {...parity[current - all.length - pairs.length]} precision={precision} />}
+      {shown.kind === "step" && <StepDetails eventId={eventId} {...shown.entry} sort={sort} precision={precision} scheme={scheme} />}
+      {shown.kind === "pairs" && <PairDetails eventId={eventId} {...shown.entry} sort={sort === "case" ? "count" : sort} precision={precision} />}
+      {shown.kind === "parity" && <ParityDetails eventId={eventId} {...shown.entry} precision={precision} />}
+      {shown.kind === "afterColl" && <AfterCollDetails eventId={eventId} stats={shown.stats} precision={precision} />}
     </div>
   );
 }
@@ -255,6 +276,50 @@ function ParityDetails({ eventId, set, stats, precision }: { eventId: string; se
                 <td className="text-right">{count.count}</td>
                 <td className="text-right">{percent(count.count / stats.tagged)}</td>
                 <td className="text-right text-muted">50%</td>
+                <td className="text-right">{formatMean(eventId, count.meanMs, precision)}{count.dnfs > 0 && <span className="text-muted"> ({count.dnfs} DNF)</span>}</td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      )}
+    </>
+  );
+}
+
+/**
+ * After a COLL, how often the PLL was one it should leave (edges only, or a
+ * skip) against anything else: how often the COLL went wrong.
+ */
+function AfterCollDetails({ eventId, stats, precision }: { eventId: string; stats: CollPllStats; precision: Precision }) {
+  const rows = [
+    { label: "Edges only (Ua, Ub, H, Z) or a skip", count: stats.expected, random: "100%" },
+    { label: "… of which a skip", count: stats.skip, random: percent(1 / 12) },
+    { label: "Any other PLL", count: stats.other, random: "0%" },
+  ];
+  return (
+    <>
+      <p className="text-xs text-muted">
+        {stats.tagged} {stats.tagged === 1 ? "solve has" : "solves have"} a COLL and a PLL tagged. A COLL done right solves the corners, leaving an
+        edges-only PLL or (1 time in 12) a skip; any other PLL means it went wrong. Times are whole solves, without DNFs.
+      </p>
+      {stats.tagged > 0 && (
+        <table className="table table-xs">
+          <thead>
+            <tr>
+              <th scope="col">PLL</th>
+              <th scope="col" className="text-right">Solves</th>
+              <th scope="col" className="text-right">Share</th>
+              <th scope="col" className="text-right">If every COLL is right</th>
+              <th scope="col" className="text-right">Mean (whole solve)</th>
+            </tr>
+          </thead>
+          <tbody className="timer-digits">
+            {rows.map(({ label, count, random }) => (
+              <tr key={label}>
+                <td className="font-sans">{label}</td>
+                <td className="text-right">{count.count}</td>
+                <td className="text-right">{percent(count.count / stats.tagged)}</td>
+                <td className="text-right text-muted">{random}</td>
                 <td className="text-right">{formatMean(eventId, count.meanMs, precision)}{count.dnfs > 0 && <span className="text-muted"> ({count.dnfs} DNF)</span>}</td>
               </tr>
             ))}

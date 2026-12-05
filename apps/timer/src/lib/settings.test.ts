@@ -3,7 +3,7 @@ import { colorFamilyFor, isDark, recolorSvg } from "./colorSchemes";
 import { averageLabel } from "@bengottschalk/timer-core/stats";
 import { timerEvent } from "@bengottschalk/timer-core/events";
 import {
-  DEFAULT_SETTINGS, DEFAULT_STORED, eventOverrides, migrateSettings, resetEvent, screenAverageSpecs, setEventColors, setFamilyColors, setForEvent, setGlobal, settingsForEvent,
+  collEntryFor, DEFAULT_SETTINGS, DEFAULT_STORED, eventOverrides, migrateSettings, resetEvent, screenAverageSpecs, setEventColors, setFamilyColors, setForEvent, setGlobal, settingsForEvent,
   sortAverageLabels,
 } from "./settings";
 
@@ -116,5 +116,18 @@ describe("scramble picture colors", () => {
   it("tells dark colors apart (for outlines)", () => {
     expect(isDark("#111111")).toBe(true);
     expect(isDark("#ffd500")).toBe(false);
+  });
+});
+
+describe("asking for COLL", () => {
+  it("is on for 3×3 and off elsewhere by default, and an event's own setting wins", () => {
+    expect(collEntryFor(settingsForEvent(DEFAULT_STORED, "333"), "333")).toBe(true);
+    expect(collEntryFor(settingsForEvent(DEFAULT_STORED, "333oh"), "333oh")).toBe(false);
+    const off = setForEvent(DEFAULT_STORED, "333", "collEntry", false);
+    expect(collEntryFor(settingsForEvent(off, "333"), "333")).toBe(false);
+    const on = setForEvent(DEFAULT_STORED, "333oh", "collEntry", true);
+    expect(collEntryFor(settingsForEvent(on, "333oh"), "333oh")).toBe(true);
+    // Saved before there was such a setting: the default.
+    expect(migrateSettings({ version: 2, global: { caseEntry: true }, events: {} }).global.collEntry).toBeNull();
   });
 });

@@ -2,13 +2,15 @@
 
 import { Fragment, useEffect, useRef, useState } from "react";
 import { FaXmark } from "react-icons/fa6";
-import { allowedCases, CASE_SETS, caseFor, matchTyped, type CaseStep, type SolveCase } from "@bengottschalk/timer-core/cases/sets";
+import {
+  allowedCases, CASE_SETS, caseFor, expectedCases, matchTyped, stepApplies, withCaseChecked, type CaseDef, type CaseStep, type SolveCase,
+} from "@bengottschalk/timer-core/cases/sets";
 import type { ColorScheme } from "@/lib/colorSchemes";
 import { isTextEntry } from "@/lib/useTimer";
 import CasePicture from "./CasePicture";
 
 interface Props {
-  /** The picks to ask for, in order (OLL then PLL; Square-1's OBL top and bottom, then PBL). */
+  /** The picks to ask for, in order (OLL, COLL, PLL; Square-1's OBL top and bottom, then PBL). Steps that don't apply (COLL after most OLLs) are passed over. */
   steps: readonly CaseStep[];
   /** The solve's cases so far, to show what's picked. */
   cases: readonly SolveCase[] | null | undefined;
@@ -28,17 +30,23 @@ const blur = (e: React.MouseEvent<HTMLButtonElement>) => e.currentTarget.blur();
 /**
  * Picks a solve's cases, a set (and layer) at a time: a grid of case
  * pictures by group, or typed (an OLL's number, a PLL's or PBL's name, a
- * PBL's 3×3 name, an OBL's; "0" for a skip), Enter to pick what's typed or
- * go on without one, Escape to close. Only cases that go with the other
- * layer's are offered (Square-1's OBL: an L top leaves L and line), and when
- * just one does it's picked already (still as a manual pick, and changeable).
- * It never takes the space bar, so the timer can start the next solve.
+ * PBL's 3×3 name, an OBL's, a COLL's; "0" for a skip), Enter to pick what's
+ * typed or go on without one, Escape to close. Only cases that go with the
+ * other layer's are offered (Square-1's OBL: an L top leaves L and line), and
+ * when just one does it's picked already (still as a manual pick, and
+ * changeable); COLL comes up only after an OLL that leaves the cross
+ * oriented, with that OLL's cases, and after a COLL the PLLs it should leave
+ * come first. It never takes the space bar, so the timer can start the next
+ * solve.
  */
-export default function CasePicker({ steps, cases, scheme, onPick, onClose, inDialog = false }: Props) {
+export default function CasePicker({ steps, cases: savedCases, scheme, onPick, onClose, inDialog = false }: Props) {
   const [index, setIndex] = useState(0);
   const [typed, setTyped] = useState("");
   // Every case, not just the ones that go with the other layer's (to fix that one: picking one clears it).
   const [showAll, setShowAll] = useState(false);
+  // Picks made here, over the saved cases until the save comes back, so the next step (COLL after an OLL) knows them.
+  const [picks, setPicks] = useState<{ step: CaseStep; key: string | null }[]>([]);
+  const cases = picks.reduce<readonly SolveCase[] | null | undefined>((so, p) => withCaseChecked(so, p.step, p.key).cases, savedCases);
   const step = steps[index];
   const set = step ? CASE_SETS[step.set] : null;
   const picked = step ? caseFor(cases, step)?.case : undefined;
@@ -46,17 +54,25 @@ export default function CasePicker({ steps, cases, scheme, onPick, onClose, inDi
   const allowed = showAll ? null : fits;
   const match = set ? matchTyped(set, typed, allowed) : null;
   const onlyOne = allowed?.length === 1 ? allowed[0].key : null;
+  // The steps that come up (this one, even if it no longer would), for "2 of 3".
+  const shown = steps.filter((s, i) => i === index || stepApplies(cases, s));
+  const position = shown.indexOf(step) + 1;
+  const last = position >= shown.length;
 
-  const next = () => {
+  /** On to the next step that comes up given `so` (the cases with this step's pick), or done. */
+  const advance = (so: readonly SolveCase[] | null | undefined) => {
     setTyped("");
     setShowAll(false);
-    if (index + 1 >= steps.length) onClose();
-    else setIndex(index + 1);
+    const after = steps.findIndex((s, i) => i > index && stepApplies(so, s));
+    if (after < 0) onClose();
+    else setIndex(after);
   };
+  const next = () => advance(cases);
   const pick = (key: string | null) => {
     if (!step) return;
     onPick(step, key);
-    next();
+    setPicks([...picks, { step, key }]);
+    advance(withCaseChecked(cases, step, key).cases);
   };
 
   // The latest of everything the key handler needs, so it's bound once.
@@ -116,18 +132,30 @@ export default function CasePicker({ steps, cases, scheme, onPick, onClose, inDi
   const hint = match && match.candidates.length > 0 ? new Set(match.candidates.map((c) => c.key)) : null;
   const offered = allowed ? new Set(allowed.map((c) => c.key)) : null;
   const other = step.layer && fits ? caseFor(cases, { set: step.set, layer: step.layer === "top" ? "bottom" : "top" }) : undefined;
+  const oll = step.set === "coll" && fits ? caseFor(cases, { set: "oll" }) : undefined;
+  // After a COLL, the PLLs it should leave, ahead of the rest.
+  const expected = expectedCases(cases, step);
+  const groups: { id: string; name: string; cases: readonly CaseDef[] }[] = [
+    ...(expected ? [{ id: "expected", name: "After COLL: edges only, or a skip", cases: expected }] : []),
+    ...set.groups.map((group) => ({ id: group.id, name: group.name, cases: set.cases.filter((c) => c.group === group.id && !expected?.includes(c)) })),
+  ];
+  const showAllButton = (
+    <button type="button" className="link" onClick={(e) => { blur(e); setShowAll(!showAll); setTyped(""); }}>
+      {showAll ? "Show only those" : "Show all"}
+    </button>
+  );
 
   return (
     <div className="flex min-h-0 flex-col gap-2" data-testid="case-picker">
       <div className="flex shrink-0 items-center gap-2">
         <h3 className="font-semibold">{set.name}{step.layer && ` (${step.layer})`}</h3>
-        {steps.length > 1 && <span className="text-xs text-muted">{index + 1} of {steps.length}</span>}
+        {shown.length > 1 && <span className="text-xs text-muted">{position} of {shown.length}</span>}
         <span className="timer-digits min-w-12 rounded-field bg-base-300 px-2 py-0.5 text-sm" aria-live="polite" title="Type a case">
           {typed || <span className="text-muted">{set.typeHint}…</span>}
         </span>
         <span className="ml-auto" />
         <button type="button" className="btn btn-ghost btn-xs" onClick={(e) => { blur(e); next(); }}>
-          {index + 1 >= steps.length ? "Done" : "Next"} <kbd className="kbd kbd-xs hidden lg:inline-flex">Enter</kbd>
+          {step.set === "coll" ? "No COLL" : last ? "Done" : "Next"} <kbd className="kbd kbd-xs hidden lg:inline-flex">Enter</kbd>
         </button>
         {!inDialog && (
           <button type="button" className="btn btn-ghost btn-xs btn-square" onClick={(e) => { blur(e); onClose(); }} aria-label="Close" title="Close (Esc)">
@@ -141,14 +169,21 @@ export default function CasePicker({ steps, cases, scheme, onPick, onClose, inDi
             ? <>Cases that can’t go with {other.case === "oriented" ? "an oriented" : other.case} on the {other.layer} are dimmed; picking one clears the {other.layer}.</>
             : <>Only the {fits!.length === 1 ? "case" : `${fits!.length} cases`} that can go with {other.case === "oriented" ? "an oriented" : other.case} on the {other.layer}.</>}
           {" "}
-          <button type="button" className="link" onClick={(e) => { blur(e); setShowAll(!showAll); setTyped(""); }}>
-            {showAll ? "Show only those" : "Show all"}
-          </button>
+          {showAllButton}
+        </p>
+      )}
+      {oll && (
+        <p className="shrink-0 text-xs text-muted">
+          {showAll
+            ? <>COLLs for other OLLs than {oll.case} are dimmed; picking one clears the OLL.</>
+            : <>The COLLs for OLL {oll.case}. Enter if you didn’t do one.</>}
+          {" "}
+          {showAllButton}
         </p>
       )}
       <div className="min-h-0 overflow-y-auto overscroll-contain pr-1">
-        {set.groups.map((group) => {
-          const inGroup = set.cases.filter((c) => c.group === group.id && (!offered || offered.has(c.key)));
+        {groups.map((group) => {
+          const inGroup = group.cases.filter((c) => !offered || offered.has(c.key));
           if (inGroup.length === 0) return null;
           return (
             <Fragment key={group.id}>
