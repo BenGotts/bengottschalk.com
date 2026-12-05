@@ -71,3 +71,24 @@ describe("0004: a Solve of the Day for each event", () => {
     await expect(client.exec(`insert into sotd_mark (user_id, date, solve_id, updated_at) values ('u1', '2026-11-20', 'b', 8)`)).rejects.toThrow();
   }, 60_000);
 });
+
+describe("0005: last-layer cases on solves", () => {
+  it("leaves solves saved before it untagged, and stores cases as JSON", async () => {
+    const client = new PGlite();
+    const db = drizzle(client);
+    await migrate(db, { migrationsFolder: migrationsBefore("0005_solve_cases") });
+    await client.exec(`
+      insert into "user" (id, name, email, email_verified, created_at, updated_at) values ('u1', 'One', 'one@example.com', false, now(), now());
+      insert into solve (user_id, id, event_id, session_id, time_ms, penalty, scramble, comment, started_at, source, entry, created_at, updated_at) values
+        ('u1', 'a', '333', 'main-333', 9000, 'none', '', '', 1, 'home', 'timer', 1, 1);
+    `);
+
+    await migrate(db, { migrationsFolder: folder });
+
+    const before = await client.query<{ cases: unknown }>(`select cases from solve where id = 'a'`);
+    expect(before.rows).toEqual([{ cases: null }]);
+    await client.exec(`update solve set cases = '[{"set":"oll","case":"27","source":"manual"}]' where id = 'a'`);
+    const after = await client.query<{ cases: unknown }>(`select cases from solve where id = 'a'`);
+    expect(after.rows[0].cases).toEqual([{ set: "oll", case: "27", source: "manual" }]);
+  }, 60_000);
+});

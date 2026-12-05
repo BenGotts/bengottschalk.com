@@ -1,5 +1,6 @@
 import { timerEvent } from "./events";
 import { parseFmcSolution } from "./fmc";
+import type { SolveCase } from "./cases/types";
 
 export type Penalty = "none" | "+2" | "dnf";
 
@@ -134,6 +135,12 @@ export interface Solve {
   entry: "timer" | "typed" | "stackmat" | "import";
   /** How the time was taken. Missing on solves saved before it was recorded: use `timingOf`. */
   timing?: TimingMethod | null;
+  /**
+   * The last-layer cases the solve had (OLL, PLL, …), when tagged. Missing on
+   * solves from before cases could be tagged, and null from the server when
+   * none were; an emptied list is [] (see `withCase` in cases/sets).
+   */
+  cases?: SolveCase[] | null;
   createdAt: number;
   updatedAt: number;
   /** Deleted solves are kept (marked) so the deletion reaches other devices. */

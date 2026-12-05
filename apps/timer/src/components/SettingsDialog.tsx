@@ -5,10 +5,11 @@ import { FaArrowRotateLeft, FaPlus, FaXmark } from "react-icons/fa6";
 import { timerEvent, type EventFormat } from "@bengottschalk/timer-core/events";
 import { parseAverageLabel } from "@bengottschalk/timer-core/stats";
 import { localDate } from "@bengottschalk/timer-core/zone";
+import { caseSetsLabel, caseStepsFor, offersSet } from "@bengottschalk/timer-core/cases/sets";
 import { COLOR_FAMILIES, colorFamilyFor, type ColorFamily, type ColorScheme } from "@/lib/colorSchemes";
 import { exportBackup, importBackup } from "@/lib/db";
 import {
-  DEFAULT_SCREEN_AVERAGES, eventOverrides, resetEvent, SCREEN_AVERAGE_CHOICES, setEventColors, setFamilyColors, setForEvent, setGlobal, settingsForEvent, sortAverageLabels,
+  collEntryFor, crossEntryFor, DEFAULT_SCREEN_AVERAGES, eventOverrides, resetEvent, SCREEN_AVERAGE_CHOICES, setEventColors, setFamilyColors, setForEvent, setGlobal, settingsForEvent, sortAverageLabels,
   type EventSettingKey, type Settings, type StoredSettings,
 } from "@/lib/settings";
 import { AccountSettings } from "./Account";
@@ -127,6 +128,38 @@ function SettingsPanelInner({ stored, eventId, onChange, onImportCsTimer, authEn
             {[0, 100, 300, 550, 1000].map((ms) => <option key={ms} value={ms}>{ms === 0 ? "No hold" : `${ms / 1000} s`}</option>)}
           </select>
         </Row>
+        {(scope === "all" || caseStepsFor(eventId).length > 0) && (
+          <>
+            <Toggle
+              label={scope === "all" || caseStepsFor(eventId).length === 0 ? "Ask for the cases you got after a solve" : `Ask for the ${caseSetsLabel(caseStepsFor(eventId, { cross: false, coll: false }))} after a solve`}
+              checked={shown.caseEntry}
+              onChange={(v) => setPerEvent("caseEntry", v)}
+              own={own("caseEntry")}
+            />
+            {scope === "event" && offersSet(eventId, "cross") && shown.caseEntry && (
+              <Toggle
+                label="Ask for the cross color (and x-cross)"
+                checked={crossEntryFor(shown, eventId)}
+                onChange={(v) => setPerEvent("crossEntry", v)}
+                own={own("crossEntry")}
+              />
+            )}
+            {scope === "event" && offersSet(eventId, "coll") && shown.caseEntry && (
+              <Toggle
+                label="Ask for COLL after a cross-solved OLL"
+                checked={collEntryFor(shown, eventId)}
+                onChange={(v) => setPerEvent("collEntry", v)}
+                own={own("collEntry")}
+              />
+            )}
+            <p className="text-xs text-muted">
+              3×3 and One-Handed: OLL and PLL (type an OLL’s number or a PLL’s name), and after OLL 21–27 the COLL if you did one (type “pi3”, “as2”; Enter if you didn’t).
+              First the cross’s color (type its first letter, “w” for white; “x” for an x-cross). The cross and COLL are on for 3×3 and off for One-Handed unless you change them in that event’s own settings.
+              Square-1: OBL and PBL for each layer, top then bottom (type an OBL’s name, “lkite” for left kite, or a PBL’s Makanaming name).
+              Pick the cases you got from pictures, or type them; starting the next solve closes it. Stats show how each case goes.
+            </p>
+          </>
+        )}
         <Row label="Enter times" own={own("entry")}>
           <select className="select select-sm w-32" value={shown.entry} onChange={(e) => isEntry(e.target.value) && setPerEvent("entry", e.target.value)}>
             <option value="timer">With the timer</option>

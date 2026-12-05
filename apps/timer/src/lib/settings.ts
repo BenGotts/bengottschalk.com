@@ -36,6 +36,24 @@ export interface Settings {
   clockSevenSimul: boolean;
   /** Clock: the solver's 7-simul pin setups, in order (see lib/clockSimul.ts). */
   clockPinOrder: string;
+  /**
+   * After a solve on an event with cases (see CASE_STEPS in timer-core),
+   * offer a picker for them: OLL and PLL on 3×3 and OH, OBL and PBL a layer
+   * at a time on Square-1.
+   */
+  caseEntry: boolean;
+  /**
+   * With caseEntry, also ask for the COLL after an OLL that leaves the cross
+   * oriented (21–27), before the PLL. null: the default, on for 3×3 and off
+   * for the other events with COLL (see collEntryFor).
+   */
+  collEntry: boolean | null;
+  /**
+   * With caseEntry, ask first for the cross's color (and whether it was an
+   * x-cross). null: the default, on for 3×3 and off for the other events with
+   * a cross step (see crossEntryFor).
+   */
+  crossEntry: boolean | null;
 }
 
 /** The averages the timer screen shows by default, by event format. Single-result events (Multi-Blind) have none. */
@@ -79,10 +97,13 @@ export const DEFAULT_SETTINGS: Settings = {
   screenAverages: null,
   clockSevenSimul: false,
   clockPinOrder: DEFAULT_PIN_ORDER,
+  caseEntry: false,
+  collEntry: null,
+  crossEntry: null,
 };
 
 /** Settings an event can set for itself; the rest apply to every event. */
-export const EVENT_SETTINGS = ["inspection", "holdMs", "hideRunningTime", "entry", "bldMemoSplit", "showScrambleImage", "screenAverages"] as const;
+export const EVENT_SETTINGS = ["inspection", "holdMs", "hideRunningTime", "entry", "bldMemoSplit", "showScrambleImage", "screenAverages", "caseEntry", "collEntry", "crossEntry"] as const;
 export type EventSettingKey = (typeof EVENT_SETTINGS)[number];
 
 /** What one event sets differently from all events. `colors` is for the event's own puzzle family. */
@@ -151,6 +172,12 @@ export function settingsForEvent(stored: StoredSettings, eventId: string): Event
   }
   return { ...merged, scheme: colorsForEvent(stored, eventId, eventColors) };
 }
+
+/** Whether to ask for the COLL on an event (its own setting, or the default: on for 3×3 only). */
+export const collEntryFor = (settings: Pick<Settings, "collEntry">, eventId: string): boolean => settings.collEntry ?? eventId === "333";
+
+/** Whether to ask for the cross on an event (its own setting, or the default: on for 3×3 only). */
+export const crossEntryFor = (settings: Pick<Settings, "crossEntry">, eventId: string): boolean => settings.crossEntry ?? eventId === "333";
 
 /** The scramble picture colors for an event: its family's global colors, with the event's own on top. */
 export function colorsForEvent(stored: StoredSettings, eventId: string, eventColors = stored.events[eventId]?.colors): ColorScheme {

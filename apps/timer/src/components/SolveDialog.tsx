@@ -10,11 +10,15 @@ import { loadCompetitionScrambles } from "@/lib/wca/results";
 import { localDate, sotdClipboardText, sotdKey, sotdReplaceQuestion, type SotdDetails } from "@bengottschalk/timer-core/sotd";
 import { formatTime, type Precision } from "@bengottschalk/timer-core/time";
 import { confirmSolveDeletion } from "@/lib/confirm";
-import { deleteSolve, setSotd, updateSolve } from "@/lib/db";
+import { deleteSolve, setSolveCase, setSotd, updateSolve } from "@/lib/db";
 import { formatDateTime, formatDay, formatSolveWithPoints, multiPointsText } from "@/lib/format";
 import Modal from "./Modal";
 import type { ColorScheme } from "@/lib/colorSchemes";
 import ScrambleImage from "./ScrambleImage";
+import { CASE_SETS, caseDef, caseFor, caseSetsLabel, caseStepsFor, pairedSets, stepApplies, type CaseExtra, type CaseStep, type SolveCase } from "@bengottschalk/timer-core/cases/sets";
+import { crossLabel } from "@/lib/cases";
+import CasePicker from "./CasePicker";
+import CasePicture from "./CasePicture";
 
 interface Props {
   solve: Solve | null;
@@ -196,6 +200,8 @@ function SolveDetails({ solve, onClose, precision, sotdByEventDay, sotdEnabled, 
         </fieldset>
       )}
 
+      <SolveCases solve={solve} editable={editable} scheme={colorsFor(solve.eventId)} />
+
       {!solve.competition && (
         <label className="block">
           <span className="mb-1 block text-xs text-muted">Comment</span>
@@ -241,6 +247,85 @@ function SolveDetails({ solve, onClose, precision, sotdByEventDay, sotdEnabled, 
         )}
         <output className="self-center text-sm text-success">{copied}</output>
       </div>
+    </div>
+  );
+}
+
+/**
+ * The solve's cases (on events that have them, or any solve already
+ * tagged): each step's case, with a picker to add or change it, and for
+ * Square-1 whether the PBL cases mean parity. A change that can't go with
+ * the other layer's case clears that one, and says so; so does an OLL that
+ * can't lead to the COLL tagged. The COLL row shows after an OLL that leaves
+ * the cross oriented (21–27), or when there's a COLL.
+ */
+function SolveCases({ solve, editable, scheme }: { solve: Solve; editable: boolean; scheme: ColorScheme }) {
+  const [picking, setPicking] = useState<CaseStep | null>(null);
+  const [cleared, setCleared] = useState<{ entry: SolveCase; because: string } | null>(null);
+  const eventSteps = caseStepsFor(solve.eventId).filter((step) => stepApplies(solve.cases, step) || caseFor(solve.cases, step));
+  // Steps from the event, plus any the solve has that the event doesn't ask for (tagged elsewhere, or by a newer timer).
+  const extra = (solve.cases ?? []).filter((entry) => entry.set in CASE_SETS && !eventSteps.some((step) => step.set === entry.set && step.layer === entry.layer));
+  const steps: CaseStep[] = [...eventSteps, ...extra.map((entry) => ({ set: entry.set, ...(entry.layer ? { layer: entry.layer } : {}) }))];
+  if (steps.length === 0) return null;
+  const save = (step: CaseStep, key: string | null, more?: CaseExtra) => {
+    // Named in full for the 3×3's sets ("OLL 33"), by key for Square-1's layers ("kite").
+    const because = key === null ? key : step.layer ? key : caseDef(step.set, key)?.name ?? key;
+    setCleared(null);
+    void setSolveCase(solve.id, step, key, more).then((gone) => setCleared(gone && because !== null ? { entry: gone, because } : null));
+  };
+  // Parity, from both PBL layers' cases.
+  const parity = pairedSets(steps).flatMap((set) => {
+    const top = caseFor(solve.cases, { set: set.id, layer: "top" });
+    const bottom = caseFor(solve.cases, { set: set.id, layer: "bottom" });
+    const has = top && bottom ? set.parity?.(top.case, bottom.case) : null;
+    return has === null || has === undefined ? [] : [{ set, has }];
+  });
+
+  return (
+    <div>
+      <div className="mb-1 text-xs text-muted">{caseSetsLabel(steps)} cases</div>
+      {picking ? (
+        <div className="flex max-h-80 flex-col rounded-field bg-base-200 p-2">
+          <CasePicker steps={[picking]} cases={solve.cases} scheme={scheme} onPick={save} onClose={() => setPicking(null)} inDialog />
+        </div>
+      ) : (
+        <ul className="space-y-1">
+          {steps.map((step) => {
+            const set = CASE_SETS[step.set];
+            const entry = caseFor(solve.cases, step);
+            const def = entry ? caseDef(entry.set, entry.case) : undefined;
+            return (
+              <li key={`${step.set}-${step.layer ?? ""}`} className="flex items-center gap-2 text-sm">
+                <span className={`${step.layer ? "w-20" : "w-12"} text-muted`}>{set.name}{step.layer && ` ${step.layer}`}</span>
+                {def ? <CasePicture set={set} def={def} layer={step.layer} scheme={scheme} className="size-9" /> : <span className="size-9" />}
+                <span className="grow">
+                  {entry && step.set === "cross" ? crossLabel(entry, scheme) : def ? def.name : entry ? entry.case : <span className="text-muted">Not tagged</span>}
+                  {def?.nickname && <span className="text-muted"> · {def.nickname}</span>}
+                  {entry?.source === "detected" && <span className="badge badge-ghost badge-xs ml-1">detected</span>}
+                </span>
+                {editable && (
+                  <>
+                    <button type="button" className="btn btn-ghost btn-xs" onClick={() => setPicking(step)}>{entry ? "Change" : "Add"}</button>
+                    {entry && <button type="button" className="btn btn-ghost btn-xs" onClick={() => save(step, null)}>Clear</button>}
+                  </>
+                )}
+              </li>
+            );
+          })}
+          {parity.map(({ set, has }) => (
+            <li key={`${set.id}-parity`} className="flex items-center gap-2 text-sm">
+              <span className="w-20 text-muted">Parity</span>
+              <span className="size-9" />
+              <span className="grow">{has ? "Yes" : "No"} <span className="text-muted">· from the {set.name} cases</span></span>
+            </li>
+          ))}
+        </ul>
+      )}
+      {cleared && !picking && (
+        <output className="mt-1 block text-xs text-warning">
+          Cleared {CASE_SETS[cleared.entry.set].name} {cleared.entry.layer} ({cleared.entry.case}): it can’t go with {cleared.because}.
+        </output>
+      )}
     </div>
   );
 }

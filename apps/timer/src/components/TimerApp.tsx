@@ -10,12 +10,13 @@ import { solveValue, type Solve, type TimingMethod } from "@bengottschalk/timer-
 import { DEFAULT_AVERAGES, isNewBest, rollingAverages, uniqueSpecs, updateRolling, updateStats, type AverageSpec, type RollingState, type StatsState } from "@bengottschalk/timer-core/stats";
 import { localDate, sotdByEventDay, sotdKey, sotdReplaceQuestion, type SotdDetails, type SotdMark } from "@bengottschalk/timer-core/sotd";
 import type { ParsedTime } from "@bengottschalk/timer-core/time";
+import { caseStepsFor, type CaseExtra, type CaseStep } from "@bengottschalk/timer-core/cases/sets";
 import { TIMER_NAME, WCA_ID as OWNER_WCA_ID } from "@bengottschalk/content/site";
 import { confirmSolveDeletion } from "@/lib/confirm";
 import { useCarriedMemo, updateFiltered, updateMapped, type Mapped } from "@/lib/carry";
 import { useEventSolves } from "@/lib/useEventSolves";
-import { addSolve, db, deleteSolve, ensureMainSession, getMeta, setMeta, setSotd, updateSolve } from "@/lib/db";
-import { colorsForEvent, DEFAULT_STORED, migrateSettings, screenAverageSpecs, setGlobal, settingsForEvent, type StoredSettings } from "@/lib/settings";
+import { addSolve, db, deleteSolve, ensureMainSession, getMeta, setMeta, setSolveCase, setSotd, updateSolve } from "@/lib/db";
+import { collEntryFor, colorsForEvent, crossEntryFor, DEFAULT_STORED, migrateSettings, screenAverageSpecs, setGlobal, settingsForEvent, type StoredSettings } from "@/lib/settings";
 import { sevenSimulPictureAlg, sevenSimulScramble, sevenSimulSteps } from "@/lib/clockSimul";
 import { generateMultiBlindScrambles } from "@/lib/scrambles";
 import { formatSolve } from "@/lib/format";
@@ -27,6 +28,8 @@ import { usePadInvite, useTouchDevice } from "@/lib/pad/account";
 import { useCompetitionResults } from "@/lib/wca/useCompetitionResults";
 import { CompetitionResultsContext } from "@/lib/wca/competitionResultsContext";
 import AverageDialog, { type AverageView } from "./AverageDialog";
+import CasePicker from "./CasePicker";
+import CaseStats from "./CaseStats";
 import CurrentAverages from "./CurrentAverages";
 import CustomScrambleDialog from "./CustomScrambleDialog";
 import EventPicker from "./EventPicker";
@@ -94,6 +97,8 @@ export default function TimerApp({ authEnabled }: { authEnabled: boolean }) {
   /** A finished Multi-Blind attempt waiting for how many cubes were solved: timed, or typed in. */
   const [pendingMulti, setPendingMulti] = useState<(Omit<FinishedSolve, "timing" | "endedAt"> & { endedAt: number | null; timing: TimingMethod }) | null>(null);
   const [sourceFilter, setSourceFilter] = useState<SourceFilterValue>("all");
+  /** The solve the last-layer case picker is asking about (a setting): the one just done, until the next starts. */
+  const [casePromptId, setCasePromptId] = useState<string | null>(null);
   const competitionResults = useCompetitionResults();
 
   // Restore settings and the last event and sessions used on this device.
@@ -199,18 +204,28 @@ export default function TimerApp({ authEnabled }: { authEnabled: boolean }) {
   const usesTimer = event.kind !== "fewest-moves" && settings.entry === "timer";
   const scrambleText = event.kind === "multi-blind" ? (mbldScrambles ? mbldScrambles.join("\n") : null) : scramble.scramble;
 
+  // The cross and COLL (after OLL 21–27) only when asked for; their stats whenever they're asked for or any solve here has one.
+  const askCross = crossEntryFor(settings, activeEventId);
+  const askColl = collEntryFor(settings, activeEventId);
+  const caseSteps = caseStepsFor(activeEventId, { cross: askCross, coll: askColl });
+  const askCases = settings.caseEntry && caseSteps.length > 0;
+  const taggedSets = useMemo(() => new Set(viewSolves.flatMap((solve) => solve.cases?.map((entry) => entry.set) ?? [])), [viewSolves]);
+  const caseStatsSteps = caseStepsFor(activeEventId, { cross: askCross || taggedSets.has("cross"), coll: askColl || taggedSets.has("coll") });
   const save = useCallback(async (input: Parameters<typeof addSolve>[0]) => {
-    await addSolve(input);
+    const saved = await addSolve(input);
+    setCasePromptId(askCases ? saved.id : null);
     if (event.kind === "multi-blind") setMbldScrambles(null);
     else scramble.next();
     // The solve that completes a temporary session brings up its end (once the timer is idle).
     if (current && reachesGoal(current, ownCount + 1)) setEndFor(current.id);
-  }, [event.kind, scramble, current, ownCount]);
+  }, [event.kind, scramble, current, ownCount, askCases]);
 
   // The scramble a space bar or touch solve started on: the one saved with it, even if the scramble shown changes.
   const startedScramble = useRef<string | null>(null);
   const onStart = useCallback(() => {
     startedScramble.current = scrambleText;
+    // The next solve closes the case picker (it's hidden from inspection on); what was picked is already saved.
+    setCasePromptId(null);
   }, [scrambleText]);
 
   const onFinish = useCallback((finished: FinishedSolve) => {
@@ -399,6 +414,14 @@ export default function TimerApp({ authEnabled }: { authEnabled: boolean }) {
     setDialog(null);
   }, [setCustomScramble]);
   const scheme = useMemo(() => colorsFor(activeEventId), [colorsFor, activeEventId]);
+  // Only for the solve just done here, while it's still the latest (not after a delete or switching events).
+  const casePromptSolve = casePromptId !== null && lastHomeSolve?.id === casePromptId && askCases ? lastHomeSolve : null;
+  const closeCasePrompt = useCallback(() => setCasePromptId(null), []);
+  const pickCase = useCallback((step: CaseStep, key: string | null, extra?: CaseExtra) => {
+    if (!casePromptSolve) return;
+    // A pick that can't go with the other layer's case clears that one (the picker only offers ones that can).
+    void setSolveCase(casePromptSolve.id, step, key, extra);
+  }, [casePromptSolve]);
   // Clock can be shown as 7-simul in the solver's pin order. The WCA scramble (the same position) is still what's
   // saved and sent to a phone; the picture shows the side facing the solver when their 7-simul scramble is done.
   const sevenSimul = event.id === "clock" && settings.clockSevenSimul;
@@ -598,6 +621,14 @@ export default function TimerApp({ authEnabled }: { authEnabled: boolean }) {
             <div className="focus-fade lg:mt-3" data-timer-ignore><CurrentAverages eventId={activeEventId} format={event.format} specs={screenSpecs} stats={stats} solves={viewSolves} precision={settings.precision} onOpenAverage={openAverage} onOpenSolve={openSolveAt} /></div>
           </div>
 
+          {/* After a solve: its last-layer cases (a setting), over the bottom of the timer screen. Not a dialog, so
+              the timer still starts the next solve, which closes it. */}
+          {casePromptSolve && phase === "idle" && (
+            <div className="focus-fade absolute inset-x-2 bottom-2 z-10 flex max-h-[60%] flex-col rounded-box border border-base-300 bg-base-200 p-3 shadow-lg lg:inset-x-auto lg:right-4 lg:bottom-4 lg:max-h-[48%] lg:w-[24.5rem]" data-timer-ignore>
+              <CasePicker key={casePromptSolve.id} steps={caseSteps} cases={casePromptSolve.cases} scheme={scheme} onPick={pickCase} onClose={closeCasePrompt} />
+            </div>
+          )}
+
           {/* Wide screens: the scramble picture at the bottom right. Phones: the stats across the full width (wide screens have them in the sidebar). */}
           <div className="focus-fade order-2 flex shrink-0 flex-col gap-2 px-3 pb-3">
             {scrambleImage && <div className="hidden self-end lg:block">{enlargeButton("h-40 w-56")}</div>}
@@ -612,6 +643,7 @@ export default function TimerApp({ authEnabled }: { authEnabled: boolean }) {
           </div>
           <div className={`lg:block ${shownView === "stats" ? "" : "hidden"}`}>
             <StatsPanel eventId={activeEventId} format={event.format} stats={stats} solves={viewSolves} precision={settings.precision} onOpenAverage={openAverage} onOpenSolve={openSolveAt} />
+            {caseStatsSteps.length > 0 && <CaseStats eventId={activeEventId} steps={caseStatsSteps} solves={viewSolves} precision={settings.precision} scheme={scheme} asking={settings.caseEntry} />}
           </div>
           {/* Only worth tabs when there's Solve of the Day to switch to. */}
           <div role="tablist" className={`tabs tabs-box tabs-sm hidden ${sotdEnabled ? "lg:flex" : ""}`}>
