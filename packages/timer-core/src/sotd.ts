@@ -3,9 +3,11 @@
 // from solves, so a competition attempt (which is read-only) can be marked,
 // and refreshing results from the WCA keeps the mark.
 
-import { rawTimeKnown, type Solve } from "./solve";
+import { rawTimeKnown, solveValue, type Solve } from "./solve";
 import { formatAverage, formatTime, type Precision } from "./time";
 import { timerEvent } from "./events";
+import { isMainSession, sessionSolves, type TimerSession } from "./sessions";
+import { isNewBest, rollingAverages } from "./stats";
 import { formatRoundAverage, ordinal, roundName } from "./competition";
 import { localDate } from "./zone";
 
@@ -65,18 +67,47 @@ export interface SotdDetails {
   sessionName: string;
 }
 
-/** The text "Copy for Claude" puts on the clipboard, for the Solve of the Day skill. */
-export function sotdClipboardText({ solve, ao5, ao12, wasPersonalBest, sessionName }: SotdDetails, precision: Precision): string {
-  const event = timerEvent(solve.eventId);
+/**
+ * A solve's Solve of the Day details, from its event's sessions and solves:
+ * the stats are those of the session it shows in (a merged branch's solves
+ * show in Main) up to and including the solve.
+ */
+export function sotdDetails(solve: Solve, sessions: readonly TimerSession[], solves: readonly Solve[]): SotdDetails {
+  const session = sessions.find((s) => s.id === solve.sessionId);
+  const main = sessions.find((s) => s.eventId === solve.eventId && isMainSession(s));
+  const viewOf = session && session.status === "merged" && main ? main : session;
+  const list = viewOf ? sessionSolves(viewOf, sessions, solves) : [solve];
+  const index = Math.max(0, list.findIndex((s) => s.id === solve.id));
+  const upTo = list.slice(0, index + 1).map(solveValue);
+  return {
+    solve,
+    ao5: rollingAverages(upTo, { kind: "average", size: 5 }).at(-1) ?? null,
+    ao12: rollingAverages(upTo, { kind: "average", size: 12 }).at(-1) ?? null,
+    wasPersonalBest: isNewBest(upTo),
+    sessionName: `${timerEvent(solve.eventId).name} · ${session && !isMainSession(session) ? session.name : "Main"}`,
+  };
+}
+
+/** A solve's result as the Solve of the Day shows it: the time with any penalty, or the move count for FMC. */
+export function sotdResult(solve: Solve, precision: Precision): string {
+  if (timerEvent(solve.eventId).kind === "fewest-moves" && solve.fmc) return `${solve.fmc.moves} moves`;
   // A DNF shows the time it was stopped at when there is one (the WCA records none for its DNFs).
-  const time = solve.penalty === "dnf"
-    ? (rawTimeKnown(solve) ? `DNF (${formatTime(solve.timeMs, precision)})` : "DNF")
-    : formatTime(solve.timeMs + (solve.penalty === "+2" ? 2000 : 0), precision) + (solve.penalty === "+2" ? " (+2)" : "");
+  if (solve.penalty === "dnf") return rawTimeKnown(solve) ? `DNF (${formatTime(solve.timeMs, precision)})` : "DNF";
+  return formatTime(solve.timeMs + (solve.penalty === "+2" ? 2000 : 0), precision) + (solve.penalty === "+2" ? " (+2)" : "");
+}
+
+/**
+ * The text "Copy for Claude" puts on the clipboard, for the Solve of the Day
+ * skill. The date is the solve's calendar day in `timeZone` (default: this
+ * runtime's, which in a browser is the person's).
+ */
+export function sotdClipboardText({ solve, ao5, ao12, wasPersonalBest, sessionName }: SotdDetails, precision: Precision, timeZone?: string | null): string {
+  const event = timerEvent(solve.eventId);
   const lines = [
     "Solve of the Day",
-    `Date: ${localDate(solve.startedAt)}`,
+    `Date: ${localDate(solve.startedAt, timeZone)}`,
     `Event: ${event.name}`,
-    event.kind === "fewest-moves" && solve.fmc ? `Result: ${solve.fmc.moves} moves` : `Time: ${time}`,
+    `${event.kind === "fewest-moves" && solve.fmc ? "Result" : "Time"}: ${sotdResult(solve, precision)}`,
   ];
   const comp = solve.competition;
   if (comp) {

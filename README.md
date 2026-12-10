@@ -129,7 +129,8 @@ so it works offline. Signing in with a WCA account syncs solves across devices (
   record which set a competitor had.
 - **Solve of the Day:** one per day, kept apart from solves, so competition attempts can be marked too. "Copy for
   Claude" copies the details for the Solve of the Day skill (for competition attempts: competition, round, attempt,
-  placing, round average and records).
+  placing, round average and records). The same details for Ben's account (the user with the site's WCA ID) are public
+  at `GET /api/sotd?date=YYYY-MM-DD&event=333` (`src/server/sotd.ts`), which the MCP server's `get_solve_of_the_day` reads.
 - **csTimer import** (Settings → Import from csTimer), and JSON backup and restore.
 - **Shortcuts** (timer idle): Alt+1 / Alt+2 / Alt+3 set the last solve to OK / +2 / DNF, Alt+S marks it Solve of the
   Day, Alt+Z deletes it, Alt+N skips to a new scramble, Escape cancels inspection.
@@ -185,7 +186,9 @@ real better-auth sessions.
 
 `apps/mcp` serves a public, read-only [Model Context Protocol](https://modelcontextprotocol.io) server over Streamable HTTP
 with [`mcp-handler`](https://www.npmjs.com/package/mcp-handler). Tools are defined in `apps/mcp/src/app/mcp/route.ts`:
-`get_about`, `get_social_links`, `get_experience`, `get_projects`, and `get_wca_profile` (live from the WCA API, cached for an hour).
+`get_about`, `get_social_links`, `get_experience`, `get_projects`, `get_wca_profile` (live from the WCA API, cached for an hour),
+and `get_solve_of_the_day` (Ben's Solve of the Day for today or a given `date`, optionally one `event`, from the timer's public
+`/api/sotd`, cached for a minute; for editing Solve of the Day videos and writing captions).
 To try it locally, run `npm run dev` and point an MCP client (or `npx @modelcontextprotocol/inspector`) at `http://localhost:3003/mcp`.
 
 ## Deploying on Vercel

@@ -5,10 +5,10 @@ import Link from "next/link";
 import { useLiveQuery } from "dexie-react-hooks";
 import { FaArrowLeft, FaArrowRight, FaChartSimple, FaCodeBranch, FaFlagCheckered, FaGear, FaListUl, FaMobileScreen, FaPen, FaXmark, FaPlus, FaRegCopy, FaStar, FaStopwatch, FaTrophy } from "react-icons/fa6";
 import { timerEvent } from "@bengottschalk/timer-core/events";
-import { acceptsSolves, isMainSession, mainSessionId, reachesGoal, sessionSolves, updateSessionSolves, type SessionView, type TimerSession } from "@bengottschalk/timer-core/sessions";
+import { acceptsSolves, isMainSession, mainSessionId, reachesGoal, updateSessionSolves, type SessionView, type TimerSession } from "@bengottschalk/timer-core/sessions";
 import { solveValue, type Solve, type TimingMethod } from "@bengottschalk/timer-core/solve";
-import { DEFAULT_AVERAGES, isNewBest, rollingAverages, uniqueSpecs, updateRolling, updateStats, type AverageSpec, type RollingState, type StatsState } from "@bengottschalk/timer-core/stats";
-import { localDate, sotdByEventDay, sotdKey, sotdReplaceQuestion, type SotdDetails, type SotdMark } from "@bengottschalk/timer-core/sotd";
+import { DEFAULT_AVERAGES, uniqueSpecs, updateRolling, updateStats, type AverageSpec, type RollingState, type StatsState } from "@bengottschalk/timer-core/stats";
+import { localDate, sotdByEventDay, sotdDetails as sotdDetailsFor, sotdKey, sotdReplaceQuestion, type SotdDetails, type SotdMark } from "@bengottschalk/timer-core/sotd";
 import type { ParsedTime } from "@bengottschalk/timer-core/time";
 import { TIMER_NAME, WCA_ID as OWNER_WCA_ID } from "@bengottschalk/content/site";
 import { confirmSolveDeletion } from "@/lib/confirm";
@@ -347,20 +347,7 @@ export default function TimerApp({ authEnabled }: { authEnabled: boolean }) {
   const openSolve = useMemo(() => (openSolveId === null ? null : allSolves.find((s) => s.id === openSolveId) ?? null), [allSolves, openSolveId]);
   const openSolveReadOnly = openSolve ? !sessions.some((s) => s.id === openSolve.sessionId && acceptsSolves(s)) : true;
 
-  const sotdDetails = useCallback((solve: Solve): SotdDetails => {
-    const session = sessions.find((s) => s.id === solve.sessionId);
-    const viewOf = session && session.status === "merged" && main ? main : session;
-    const list = viewOf ? sessionSolves(viewOf, sessions, allSolves) : [solve];
-    const index = Math.max(0, list.findIndex((s) => s.id === solve.id));
-    const upTo = list.slice(0, index + 1).map(solveValue);
-    return {
-      solve,
-      ao5: rollingAverages(upTo, { kind: "average", size: 5 }).at(-1) ?? null,
-      ao12: rollingAverages(upTo, { kind: "average", size: 12 }).at(-1) ?? null,
-      wasPersonalBest: isNewBest(upTo),
-      sessionName: `${event.name} · ${session && !isMainSession(session) ? session.name : "Main"}`,
-    };
-  }, [sessions, main, allSolves, event.name]);
+  const sotdDetails = useCallback((solve: Solve): SotdDetails => sotdDetailsFor(solve, sessions, allSolves), [sessions, allSolves]);
 
   const openFromSotd = useCallback((solve: Solve) => {
     if (solve.eventId !== activeEventId) setEventId(solve.eventId);
