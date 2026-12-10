@@ -77,7 +77,7 @@ const projectList: Project[] = [
     end: "2023-04",
     technologies: "React.js, Firebase, Firestore, Material UI (MUI), Netlify, GitHub Actions",
     details: [
-      "Utilized React and MUI to create a visual interface for a local unofficial Rubik's Cube competiiton.",
+      "Utilized React and MUI to create a visual interface for a local unofficial Rubik's Cube competition.",
       "Fetch uploaded data from Firestore.",
       "Hosted on Netlify with GitHub Actions to build and redeploy on main branch commits.",
     ],
