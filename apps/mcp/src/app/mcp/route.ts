@@ -1,9 +1,11 @@
 import { createMcpHandler } from "mcp-handler";
+import { z } from "zod";
 import { experience } from "@bengottschalk/content/experience";
 import { formatDateSpan } from "@bengottschalk/content/dates";
 import { SOCIAL_LINKS, WCA_PROFILE_URL } from "@bengottschalk/content/links";
 import { projects } from "@bengottschalk/content/projects";
 import { LINKS_URL, SITE_DESCRIPTION, SITE_NAME, SITE_URL } from "@bengottschalk/content/site";
+import { getSolveOfTheDay } from "@/lib/sotd";
 import { getWcaProfile } from "@/lib/wca";
 
 // Every tool only reads public information.
@@ -93,6 +95,23 @@ const handler = createMcpHandler(
         annotations: { ...READ_ONLY, openWorldHint: true },
       },
       async () => json(await getWcaProfile()),
+    );
+
+    server.registerTool(
+      "get_solve_of_the_day",
+      {
+        title: "Solve of the Day",
+        description:
+          "Ben Gottschalk's Solve of the Day from his speedcubing timer (one per event per day), for editing his Solve of the Day videos and writing their captions. " +
+          "For each solve: event, result, scramble, date, start and stop times, comment, and either session stats (ao5, ao12, personal best) or, for a competition attempt, the competition, round, attempt, placing, round average and records. " +
+          "`text` is the same summary as the timer's \"Copy for Claude\" button. When there's none on the day, `latestDate` is the most recent day with one.",
+        inputSchema: z.object({
+          date: z.string().regex(/^\d{4}-\d{2}-\d{2}$/).optional().describe("The day, YYYY-MM-DD. Defaults to today in Ben's time zone."),
+          event: z.string().regex(/^[a-z0-9]{2,8}$/).optional().describe("Only this WCA event, by id: 333, 333bf, sq1, and so on."),
+        }),
+        annotations: { ...READ_ONLY, openWorldHint: true },
+      },
+      async ({ date, event }) => json(await getSolveOfTheDay({ date, event })),
     );
   },
   {
