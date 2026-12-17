@@ -3,7 +3,7 @@
 // of the Day videos and writing their captions). Only the timer owner's
 // marks are served (the user whose WCA ID is the site's), never anyone else's.
 
-import { and, asc, desc, eq, isNull } from "drizzle-orm";
+import { and, asc, desc, eq, gte, isNull, lte } from "drizzle-orm";
 import { z } from "zod";
 import { WCA_ID } from "@bengottschalk/content/site";
 import { formatRoundAverage, ordinal, roundName } from "@bengottschalk/timer-core/competition";
@@ -72,7 +72,7 @@ async function owner(db: TimerDb): Promise<{ id: string; timeZone: string | null
   return row ?? null;
 }
 
-function entry(date: string, marked: Solve, sessions: TimerSession[], solves: Solve[], timeZone: string | null): SotdEntry {
+export function entry(date: string, marked: Solve, sessions: TimerSession[], solves: Solve[], timeZone: string | null): SotdEntry {
   const details = sotdDetails(marked, sessions, solves);
   const event = timerEvent(marked.eventId);
   const comp = marked.competition;
@@ -110,29 +110,43 @@ function entry(date: string, marked: Solve, sessions: TimerSession[], solves: So
   };
 }
 
+/**
+ * A person's Solves of the Day (for one event, if given) on days from `from`
+ * to `to` (inclusive), oldest first.
+ */
+export async function solvesOfTheDay(db: TimerDb, me: { id: string; timeZone: string | null }, { from, to, event }: { from: string; to: string; event?: string }): Promise<SotdEntry[]> {
+  const marks = await db.select().from(sotdMark).where(and(
+    eq(sotdMark.userId, me.id), isNull(sotdMark.deletedAt), event ? eq(sotdMark.eventId, event) : undefined,
+    gte(sotdMark.date, from), lte(sotdMark.date, to),
+  ));
+  const entries: SotdEntry[] = [];
+  // Each event's solves and sessions are read once, however many days it has a Solve of the Day.
+  for (const eventId of new Set(marks.map((mark) => mark.eventId))) {
+    const [rows, sessions] = await Promise.all([
+      db.select().from(solve).where(and(eq(solve.userId, me.id), eq(solve.eventId, eventId), isNull(solve.deletedAt))),
+      db.select().from(timerSession).where(and(eq(timerSession.userId, me.id), eq(timerSession.eventId, eventId), isNull(timerSession.deletedAt))),
+    ]);
+    const eventSolves = rows.map(({ userId: _userId, seq: _seq, ...s }) => s);
+    const eventSessions = sessions.map(({ userId: _userId, seq: _seq, ...s }) => s);
+    const byId = new Map(eventSolves.map((s) => [s.id, s]));
+    for (const mark of marks.filter((m) => m.eventId === eventId)) {
+      const marked = byId.get(mark.solveId);
+      if (marked) entries.push(entry(mark.date, marked, eventSessions, eventSolves, me.timeZone));
+    }
+  }
+  return entries.toSorted((a, b) => a.date.localeCompare(b.date) || a.startedAt.localeCompare(b.startedAt));
+}
+
 /** Ben's Solve of the Day for each event on a day (today in his time zone by default), oldest first. */
 export async function solveOfTheDay(db: TimerDb, { date, event, now = Date.now() }: { date?: string; event?: string; now?: number }): Promise<SotdResponse | null> {
   const me = await owner(db);
   if (!me) return null;
   const day = date ?? localDate(now, me.timeZone);
-  const live = and(eq(sotdMark.userId, me.id), isNull(sotdMark.deletedAt), event ? eq(sotdMark.eventId, event) : undefined);
-  const marks = await db.select().from(sotdMark).where(and(live, eq(sotdMark.date, day)));
-
-  const solves: SotdEntry[] = [];
-  for (const mark of marks) {
-    const [rows, sessions] = await Promise.all([
-      db.select().from(solve).where(and(eq(solve.userId, me.id), eq(solve.eventId, mark.eventId), isNull(solve.deletedAt))),
-      db.select().from(timerSession).where(and(eq(timerSession.userId, me.id), eq(timerSession.eventId, mark.eventId), isNull(timerSession.deletedAt))),
-    ]);
-    const eventSolves = rows.map(({ userId: _userId, seq: _seq, ...s }) => s);
-    const marked = eventSolves.find((s) => s.id === mark.solveId);
-    if (!marked) continue;
-    solves.push(entry(day, marked, sessions.map(({ userId: _userId, seq: _seq, ...s }) => s), eventSolves, me.timeZone));
-  }
-  solves.sort((a, b) => a.startedAt.localeCompare(b.startedAt));
+  const solves = await solvesOfTheDay(db, me, { from: day, to: day, event });
 
   let latestDate: string | null = null;
   if (solves.length === 0) {
+    const live = and(eq(sotdMark.userId, me.id), isNull(sotdMark.deletedAt), event ? eq(sotdMark.eventId, event) : undefined);
     const [latest] = await db.select({ date: sotdMark.date }).from(sotdMark).where(live).orderBy(desc(sotdMark.date)).limit(1);
     latestDate = latest?.date ?? null;
   }

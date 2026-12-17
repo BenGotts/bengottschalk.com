@@ -3,20 +3,36 @@
 // The WCA's OAuth isn't one of better-auth's built-in providers, so it's
 // added with the Generic OAuth plugin. WCA sends people back to
 // `/api/auth/callback/wca`; register that URL on the WCA OAuth application.
+//
+// The timer is also the OAuth server that MCP clients like Claude sign in
+// with, so the MCP server (mcp.bengottschalk.com) can read the person's own
+// solves: better-auth's MCP plugin, with Client ID Metadata Documents so
+// Claude needs no registering beforehand. Sign-in sends people to
+// /oauth/sign-in (WCA, as on the timer), then /oauth/consent.
 
+import { cimd } from "@better-auth/cimd";
+import { fetchClientMetadataResource } from "@better-auth/cimd/node";
+import { mcp } from "@better-auth/mcp";
 import { betterAuth, type BetterAuthPlugin } from "better-auth";
 import { drizzleAdapter } from "better-auth/adapters/drizzle";
 import { nextCookies } from "better-auth/next-js";
 import { genericOAuth } from "better-auth/plugins/generic-oauth";
+import { jwt } from "better-auth/plugins/jwt";
 import { oAuthProxy } from "better-auth/plugins/oauth-proxy";
 import { eq } from "drizzle-orm";
 import { z } from "zod";
-import { TIMER_URL } from "@bengottschalk/content/site";
+import { MCP_URL, TIMER_URL } from "@bengottschalk/content/site";
 import { getDb, type TimerDb } from "@/server/db";
 import { schema } from "@/server/schema";
 import { serverEnv } from "@/server/env";
 
 const WCA = "https://www.worldcubeassociation.org";
+
+/** The MCP server's endpoint: what MCP access tokens are for (their audience). */
+export const MCP_RESOURCE = `${MCP_URL}/mcp`;
+
+/** The scope that lets an MCP client read the person's solves, sessions and Solves of the Day. */
+export const SOLVES_SCOPE = "solves:read";
 
 /** The parts of WCA's `/api/v0/me` the timer uses. Fields the timer doesn't need are dropped. */
 const wcaMe = z.object({
@@ -76,11 +92,15 @@ export interface AuthConfig {
   secret: string;
   baseURL?: string;
   wca: { clientId: string; clientSecret: string };
+  /** The MCP server's endpoint, when it isn't production's (local development). */
+  mcpResource?: string;
+  /** Fetches Client ID Metadata Documents (tests fake it); defaults to better-auth's safe Node fetch. */
+  fetchClientMetadata?: typeof fetchClientMetadataResource;
   /** Extra plugins (tests add better-auth's test utilities). */
   plugins?: BetterAuthPlugin[];
 }
 
-export function createAuth({ db, secret, baseURL, wca, plugins = [] }: AuthConfig) {
+export function createAuth({ db, secret, baseURL, wca, mcpResource = MCP_RESOURCE, fetchClientMetadata = fetchClientMetadataResource, plugins = [] }: AuthConfig) {
   // Preview deployments can't each be registered with WCA, so on Vercel, WCA
   // always returns to production and the OAuth proxy hands the sign-in back
   // to the preview. (Previews must share production's database and secret.)
@@ -89,6 +109,9 @@ export function createAuth({ db, secret, baseURL, wca, plugins = [] }: AuthConfi
   return betterAuth({
     secret,
     baseURL,
+    // The JWT plugin's own /token would hand the browser a session JWT signed
+    // with the same keys as MCP access tokens; MCP clients use /oauth2/token.
+    disabledPaths: ["/token"],
     database: drizzleAdapter(db, { provider: "pg", schema }),
     user: {
       additionalFields: {
@@ -127,6 +150,16 @@ export function createAuth({ db, secret, baseURL, wca, plugins = [] }: AuthConfi
         ],
       }),
       oAuthProxy({ productionURL: proxyProductionURL }),
+      jwt({ disableSettingJwtHeader: true }),
+      mcp({
+        resource: mcpResource,
+        loginPage: "/oauth/sign-in",
+        consentPage: "/oauth/consent",
+        scopes: ["openid", "profile", "offline_access", SOLVES_SCOPE],
+        // MCP clients are public clients; a stolen refresh token shouldn't get a 30-second replay window.
+        refreshTokenReuseInterval: 0,
+      }),
+      cimd({ fetchClientMetadataResource: fetchClientMetadata, metadataProfile: "mcp-2026-07-28" }),
       ...plugins,
       // Must be last: lets server actions set cookies.
       nextCookies(),
@@ -140,6 +173,9 @@ export type Auth = ReturnType<typeof createAuth>;
 export function isAuthConfigured(): boolean {
   return ["DATABASE_URL", "BETTER_AUTH_SECRET", "WCA_CLIENT_ID", "WCA_CLIENT_SECRET"].every((name) => serverEnv(name) !== undefined);
 }
+
+/** The MCP server's endpoint that this server issues tokens for: MCP_RESOURCE_URL, or production's. */
+export const mcpResource = (): string => serverEnv("MCP_RESOURCE_URL") ?? MCP_RESOURCE;
 
 let cached: Auth | null = null;
 
@@ -155,6 +191,7 @@ export function getAuth(): Auth | null {
     secret: BETTER_AUTH_SECRET,
     baseURL: BETTER_AUTH_URL,
     wca: { clientId: WCA_CLIENT_ID, clientSecret: WCA_CLIENT_SECRET },
+    mcpResource: mcpResource(),
   });
   return cached;
 }
