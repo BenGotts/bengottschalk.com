@@ -2,9 +2,12 @@
 
 import { createAuthClient } from "better-auth/react";
 import { inferAdditionalFields } from "better-auth/client/plugins";
+import { oauthProviderClient } from "@better-auth/oauth-provider/client";
 import type { Auth } from "./auth";
 
-export const authClient = createAuthClient({ plugins: [inferAdditionalFields<Auth>()] });
+// oauthProviderClient carries an MCP client's sign-in request (the signed
+// query on /oauth/sign-in and /oauth/consent) through signing in and consenting.
+export const authClient = createAuthClient({ plugins: [inferAdditionalFields<Auth>(), oauthProviderClient()] });
 
 /**
  * Sends the person to WCA to sign in, then back to the timer. Resolves with

@@ -182,13 +182,38 @@ chooses). Signing out clears the device.
 Tests (`src/server/sync.test.ts`) run the sync endpoint against PGlite (Postgres in-process) with the real migrations and
 real better-auth sessions.
 
+### Signing in to the MCP server
+
+The timer is also the OAuth server for the MCP server's personal tools (`get_my_*`), so anyone with a timer account can
+ask Claude about their own solves. It's better-auth's [MCP plugin](https://www.better-auth.com/docs/plugins/mcp) (OAuth 2.1
+with PKCE, JWT access tokens bound to `https://mcp.bengottschalk.com/mcp`, scope `solves:read`) with
+[Client ID Metadata Documents](https://www.better-auth.com/docs/plugins/cimd), so Claude and Claude Code connect without
+registering first; there's no dynamic client registration. Issuer: `https://timer.bengottschalk.com/api/auth`.
+
+- **Flow:** the MCP server answers a personal tool call without a token with a 401 pointing to its protected resource
+  metadata, Claude shows **Connect**, the person lands on `/oauth/sign-in` (Sign in with WCA), then `/oauth/consent`
+  (asked once per app), and Claude retries the call with its token.
+- **Data:** `GET /api/mcp/{me,solves,stats,sotd}` (`src/server/mine.ts`) serve the token's own person only, and need a
+  token issued for the MCP server with `solves:read`. The MCP server passes the person's token along.
+- **Variables:** none new. `MCP_RESOURCE_URL` (default `https://mcp.bengottschalk.com/mcp`) changes the resource for
+  local development, e.g. `http://localhost:3003/mcp`.
+- Tests (`src/server/mcp-auth.test.ts`) run the whole flow, as Claude and as Claude Code, against PGlite.
+
 ## MCP server
 
-`apps/mcp` serves a public, read-only [Model Context Protocol](https://modelcontextprotocol.io) server over Streamable HTTP
+`apps/mcp` serves a read-only [Model Context Protocol](https://modelcontextprotocol.io) server over Streamable HTTP
 with [`mcp-handler`](https://www.npmjs.com/package/mcp-handler). Tools are defined in `apps/mcp/src/app/mcp/route.ts`:
 `get_about`, `get_social_links`, `get_experience`, `get_projects`, `get_wca_profile` (live from the WCA API, cached for an hour),
 and `get_solve_of_the_day` (Ben's Solve of the Day for today or a given `date`, optionally one `event`, from the timer's public
 `/api/sotd`, cached for a minute; for editing Solve of the Day videos and writing captions).
+
+The personal tools read the signed-in person's own timer data (see [Signing in to the MCP server](#signing-in-to-the-mcp-server)):
+`get_my_account` (events, counts and sessions), `get_my_solves` (one event's solves as a table, with date range, home or
+competition, and optional scrambles), `get_my_stats` (best, mean and rolling averages overall, by day and by session) and
+`get_my_solves_of_the_day`. Only those calls need sign-in ("lazy authentication": `withSignIn` in the route), so the
+public tools keep working without it, on the same endpoint. The route checks tokens against the timer's JWKS
+(`apps/mcp/src/lib/auth.ts`) and serves its protected resource metadata at `/.well-known/oauth-protected-resource/mcp`.
+For local development set `TIMER_ORIGIN=http://localhost:3004` and `MCP_RESOURCE_URL=http://localhost:3003/mcp` on both.
 To try it locally, run `npm run dev` and point an MCP client (or `npx @modelcontextprotocol/inspector`) at `http://localhost:3003/mcp`.
 
 ## Deploying on Vercel

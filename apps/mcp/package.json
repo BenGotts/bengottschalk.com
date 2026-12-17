@@ -15,6 +15,7 @@
     "@bengottschalk/theme": "*",
     "@bengottschalk/wca": "*",
     "@modelcontextprotocol/server": "^2.4.0",
+    "jose": "^6.3.1",
     "mcp-handler": "^2.3.0",
     "next": "^16.4.6",
     "react": "^19.3.1",
