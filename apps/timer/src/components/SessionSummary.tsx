@@ -80,7 +80,7 @@ export function SessionSummary({ name, eventId, solves, precision, onOpenSolve }
           <Tile
             label={summary.full.label}
             value={mean(summary.full.value)}
-            detail="the whole session"
+            detail="every solve"
             onClick={() => setAverage({ spec: summary.full!.spec, end: solves.length - 1 })}
           />
         )}
@@ -170,7 +170,7 @@ function Tile({ label, value, detail, onClick }: { label: string; value: string;
   );
 }
 
-/** A session's summary in its own dialog (from the sessions list or a read-only session). */
+/** A session's summary in its own dialog (from the sessions list). */
 export function SessionSummaryDialog({ open, onClose, ...props }: Props & { open: boolean; onClose: () => void }) {
   return (
     <Modal open={open} onClose={onClose} title={`${props.name}: summary`} wide>

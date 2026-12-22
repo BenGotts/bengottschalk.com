@@ -4,7 +4,7 @@ import { memo, useState } from "react";
 import { parseCsTimerExport, type CsTimerSession } from "@bengottschalk/timer-core/cstimer";
 import { TIMER_EVENTS, timerEvent } from "@bengottschalk/timer-core/events";
 import { uuidv7 } from "@bengottschalk/timer-core/id";
-import { createBranch } from "@bengottschalk/timer-core/sessions";
+import { createNamedSession } from "@bengottschalk/timer-core/sessions";
 import type { Solve } from "@bengottschalk/timer-core/solve";
 import { db, ensureMainSession, saveSession } from "@/lib/db";
 import Modal from "./Modal";
@@ -12,10 +12,10 @@ import Modal from "./Modal";
 interface Plan {
   session: CsTimerSession;
   eventId: string;
-  target: "main" | "branch" | "skip";
+  target: "main" | "own" | "skip";
 }
 
-const isTarget = (value: string): value is Plan["target"] => value === "main" || value === "branch" || value === "skip";
+const isTarget = (value: string): value is Plan["target"] => value === "main" || value === "own" || value === "skip";
 
 function ImportDialog({ open, onClose }: { open: boolean; onClose: () => void }) {
   const [plans, setPlans] = useState<Plan[] | null>(null);
@@ -51,10 +51,10 @@ function ImportDialog({ open, onClose }: { open: boolean; onClose: () => void })
         if (plan.target === "skip" || !plan.eventId) continue;
         const main = await ensureMainSession(plan.eventId);
         let sessionId = main.id;
-        if (plan.target === "branch") {
-          const branch = createBranch(main, { id: uuidv7(), name: `csTimer: ${plan.session.name}`, goal: null, now: Date.now() });
-          await saveSession(branch);
-          sessionId = branch.id;
+        if (plan.target === "own") {
+          const session = createNamedSession(main, { id: uuidv7(), name: `csTimer: ${plan.session.name}`, now: Date.now() });
+          await saveSession(session);
+          sessionId = session.id;
         }
         // Importing the same file twice doesn't duplicate solves.
         const existing = await db.solves.where("eventId").equals(plan.eventId).toArray();
@@ -115,7 +115,7 @@ function ImportDialog({ open, onClose }: { open: boolean; onClose: () => void })
     <Modal open={open} onClose={close} title="Import from csTimer" wide>
       <div className="space-y-4">
         <p className="text-sm text-muted">
-          In csTimer, open Export, choose <em>Export to file</em>, then pick that file here. Each csTimer session goes into an event's Main session, or into a new branch if you'd rather keep it separate.
+          In csTimer, open Export, choose <em>Export to file</em>, then pick that file here. Each csTimer session goes into an event's Main session, or into a session of its own if you'd rather keep it out of Main.
         </p>
         <input type="file" accept=".txt,.json,application/json,text/plain" className="file-input file-input-sm w-full" onChange={(e) => void read(e.target.files?.[0])} />
         {error && <p className="text-sm text-error" role="alert">{error}</p>}
@@ -142,7 +142,7 @@ function ImportDialog({ open, onClose }: { open: boolean; onClose: () => void })
                       <td>
                         <select className="select select-xs" aria-label={`Where to put ${plan.session.name}`} value={plan.target} onChange={(e) => isTarget(e.target.value) && update(i, { target: e.target.value })}>
                           <option value="main">Main session</option>
-                          <option value="branch">New branch</option>
+                          <option value="own">Its own session</option>
                           <option value="skip">Don't import</option>
                         </select>
                       </td>

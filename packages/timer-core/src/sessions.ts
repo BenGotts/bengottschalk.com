@@ -1,18 +1,30 @@
-// Sessions: one main session per event, plus branches started from it.
-// People see branches as "temporary sessions": start one for N solves (an
-// ao100 attempt, say), then merge it into Main or delete it.
+// Sessions and sets.
 //
-// A solve keeps the session it was done in forever. Merging a branch just
-// marks it merged, and a main session's view includes the solves of its
-// merged branches, in the order they were done. So a merged branch stays a
-// record of its own (its solves and stats), and nothing is rewritten.
+// Each event has a Main session, whose solves set the person's overall PBs.
+// Next to it they can keep named sessions ("Slow solving", "Roux"), which
+// have PBs of their own and never count in Main. Inside any of these they can
+// do a set: a run of solves (an ao100, or with no limit) timed on a fresh
+// screen. A set's solves count in its session from the first one.
 //
-// Deleting a branch marks it deleted (so the deletion syncs). What happens to
-// its solves depends on whether they already count in Main:
-// - an active or discarded branch's solves are deleted with it;
-// - a merged branch's solves stay in Main. Main keeps including the solves
-//   of every merged branch, deleted or not, so deleting one hides only the
-//   branch itself: no solve has to move, and the one changed record syncs.
+// A solve keeps the session or set it was done in forever. A session's view
+// is its own solves plus those of its sets, in the order they were done, so
+// nothing is moved or rewritten when a set starts or ends.
+//
+// How that's stored: one record type, with `parentId` and `status` saying
+// which it is. (The status names are from when these were "branches" that had
+// to be merged. They're kept so that records saved then, and devices still
+// running that version, go on working.)
+//
+//   parentId  status       what it is
+//   null      active       Main
+//   set       merged       a set in `parentId`; running until `mergedAt` is set
+//   Main's    discarded    a named session
+//   Main's    active       a temporary session from the old version: works like a
+//                          named session until the person says whether it counts in Main
+//
+// Deleting marks a record deleted (so the deletion syncs):
+// - a deleted set's solves stay in its session, which goes on including them;
+// - a deleted session's solves (and its sets) are deleted with it.
 
 import type { Solve } from "./solve";
 
@@ -21,14 +33,16 @@ export type SessionStatus = "active" | "merged" | "discarded";
 export interface TimerSession {
   id: string;
   eventId: string;
-  /** The main session a branch was started from; null for a main session. */
+  /** What it belongs to: a set's session, or Main for a named session. Null for Main itself. */
   parentId: string | null;
   name: string;
-  /** How many solves the branch is aiming for, like 100 for an ao100 attempt. */
+  /** How many solves a set is for, like 100 for an ao100. Null for no limit. */
   goal: number | null;
+  /** See the top of this file. */
   status: SessionStatus;
   createdAt: number;
   updatedAt: number;
+  /** When a set ended; null while it's running. */
   mergedAt: number | null;
   deletedAt: number | null;
 }
@@ -56,15 +70,31 @@ export function createMainSession(eventId: string, now: number): TimerSession {
   };
 }
 
-export function createBranch(parent: TimerSession, options: { id: string; name: string; goal: number | null; now: number }): TimerSession {
-  if (!isMainSession(parent)) throw new Error("Branches can only start from a main session.");
+type Kind = Pick<TimerSession, "parentId" | "status">;
+
+/** Whether this is a set (its solves count in the session it belongs to). */
+export const isSet = (session: Kind): boolean => session.parentId !== null && session.status === "merged";
+
+/** Whether this is a session of its own next to Main, with its own PBs. */
+export const isNamedSession = (session: Kind): boolean => session.parentId !== null && session.status !== "merged";
+
+/** A temporary session from the old version, which the person hasn't yet said counts in Main or not. */
+export const isOldTemporary = (session: Kind): boolean => session.parentId !== null && session.status === "active";
+
+/** Which of the three a record is, in words other programs can read. */
+export const sessionKind = (session: Kind): "main" | "session" | "set" => (session.parentId === null ? "main" : isSet(session) ? "set" : "session");
+
+const goalOf = (goal: number | null) => (goal !== null && goal > 0 ? Math.floor(goal) : null);
+
+export function createNamedSession(main: TimerSession, options: { id: string; name: string; now: number }): TimerSession {
+  if (!isMainSession(main)) throw new Error("Sessions belong to an event's Main session.");
   return {
     id: options.id,
-    eventId: parent.eventId,
-    parentId: parent.id,
-    name: options.name.trim() || "Temporary session",
-    goal: options.goal !== null && options.goal > 0 ? Math.floor(options.goal) : null,
-    status: "active",
+    eventId: main.eventId,
+    parentId: main.id,
+    name: options.name.trim() || "New session",
+    goal: null,
+    status: "discarded",
     createdAt: options.now,
     updatedAt: options.now,
     mergedAt: null,
@@ -72,43 +102,65 @@ export function createBranch(parent: TimerSession, options: { id: string; name: 
   };
 }
 
-export function mergeBranch(branch: TimerSession, now: number): TimerSession {
-  if (isMainSession(branch)) throw new Error("A main session can't be merged.");
-  if (branch.status !== "active") throw new Error("Only an active branch can be merged.");
-  return { ...branch, status: "merged", mergedAt: now, updatedAt: now };
+/** Starts a set in a session (Main or a named one). */
+export function createSet(session: TimerSession, options: { id: string; name: string; goal: number | null; now: number }): TimerSession {
+  if (isSet(session)) throw new Error("A set can't be started inside another set.");
+  return {
+    id: options.id,
+    eventId: session.eventId,
+    parentId: session.id,
+    name: options.name.trim() || "Set",
+    goal: goalOf(options.goal),
+    status: "merged",
+    createdAt: options.now,
+    updatedAt: options.now,
+    mergedAt: null,
+    deletedAt: null,
+  };
 }
 
-/** Raises a branch's solve goal by `by` (for "keep going" once it's reached). */
-export function extendGoal(branch: TimerSession, by: number, now: number): TimerSession {
-  if (isMainSession(branch)) throw new Error("A main session has no goal.");
-  if (branch.status !== "active") throw new Error("Only an active branch can be extended.");
-  if (!(by > 0)) throw new Error("The goal can only go up.");
-  return { ...branch, goal: (branch.goal ?? 0) + Math.floor(by), updatedAt: now };
+export const isRunning = (set: TimerSession): boolean => isSet(set) && set.mergedAt === null && set.deletedAt === null;
+
+/** The set under way in a session, if any (the latest, should two devices have each started one). */
+export function runningSet(session: Pick<TimerSession, "id">, sessions: readonly TimerSession[]): TimerSession | null {
+  let latest: TimerSession | null = null;
+  for (const other of sessions) {
+    if (other.parentId === session.id && isRunning(other) && (latest === null || other.createdAt > latest.createdAt)) latest = other;
+  }
+  return latest;
 }
 
-/**
- * Whether the solve just saved (taking the branch to `count` solves) is the
- * one that reaches its goal, so the end-of-session choice should come up.
- */
-export const reachesGoal = (session: TimerSession, count: number): boolean =>
-  !isMainSession(session) && session.status === "active" && session.goal !== null && count === session.goal;
-
-export function discardBranch(branch: TimerSession, now: number): TimerSession {
-  if (isMainSession(branch)) throw new Error("A main session can't be discarded.");
-  if (branch.status !== "active") throw new Error("Only an active branch can be discarded.");
-  return { ...branch, status: "discarded", updatedAt: now };
+export function endSet(set: TimerSession, now: number): TimerSession {
+  if (!isRunning(set)) throw new Error("Only a set under way can end.");
+  return { ...set, mergedAt: now, updatedAt: now };
 }
 
-export function deleteBranch(branch: TimerSession, now: number): TimerSession {
-  if (isMainSession(branch)) throw new Error("A main session can't be deleted.");
-  return { ...branch, deletedAt: now, updatedAt: now };
+/** Makes a set `by` solves longer, for "Add 5 more" once it's done. */
+export function extendGoal(set: TimerSession, by: number, now: number): TimerSession {
+  if (!isRunning(set) || set.goal === null) throw new Error("Only a set under way with a number of solves can be made longer.");
+  if (!(by >= 1)) throw new Error("A set can only get longer.");
+  return { ...set, goal: set.goal + Math.floor(by), updatedAt: now };
 }
 
-/** Whether deleting this branch keeps its solves (they're already part of Main) or deletes them too. */
-export const deletingKeepsSolves = (branch: TimerSession): boolean => branch.status === "merged";
+/** Answers for an old temporary session: it counts in Main, as a set (still under way with `running`, else ended). */
+export function countInMain(session: TimerSession, now: number, { running = false } = {}): TimerSession {
+  if (!isOldTemporary(session)) throw new Error("Only an old temporary session can become a set.");
+  return { ...session, status: "merged", mergedAt: running ? null : now, updatedAt: now };
+}
 
-/** Whether new solves can be added to a session (merged and discarded branches are read-only). */
-export const acceptsSolves = (session: TimerSession): boolean => session.status === "active" && session.deletedAt === null;
+/** Answers for an old temporary session: it stays a session of its own. */
+export function keepSeparate(session: TimerSession, now: number): TimerSession {
+  if (!isOldTemporary(session)) throw new Error("Only an old temporary session can be kept separate.");
+  return { ...session, status: "discarded", goal: null, updatedAt: now };
+}
+
+export function deleteSession(session: TimerSession, now: number): TimerSession {
+  if (isMainSession(session)) throw new Error("A main session can't be deleted.");
+  return { ...session, deletedAt: now, updatedAt: now };
+}
+
+/** Whether new solves can go in it: any session, and a set while it's under way. */
+export const acceptsSolves = (session: TimerSession): boolean => session.deletedAt === null && (!isSet(session) || session.mergedAt === null);
 
 /** Solves in the order they were done; ties keep the order they were made in. */
 export function bySolveOrder(a: Solve, b: Solve): number {
@@ -116,26 +168,28 @@ export function bySolveOrder(a: Solve, b: Solve): number {
 }
 
 /**
- * The solves a session shows, oldest first. A main session shows its own
- * solves and those of its merged branches (including deleted ones: see the
- * top of this file); a branch shows only its own.
+ * The solves a session shows, oldest first: its own and its sets' (including
+ * deleted sets: see the top of this file). A set shows only its own.
  */
 export function sessionSolves(session: TimerSession, sessions: readonly TimerSession[], solves: readonly Solve[]): Solve[] {
   const included = new Set([session.id]);
-  if (isMainSession(session)) {
-    for (const other of sessions) {
-      if (other.parentId === session.id && other.status === "merged") included.add(other.id);
-    }
+  for (const other of sessions) {
+    if (other.parentId === session.id && isSet(other)) included.add(other.id);
   }
   return solves.filter((solve) => solve.deletedAt === null && included.has(solve.sessionId)).toSorted(bySolveOrder);
 }
 
-/** A main session's branches: active first (newest first), then merged, then discarded. */
-export function branchesOf(main: TimerSession, sessions: readonly TimerSession[]): TimerSession[] {
-  const rank = { active: 0, merged: 1, discarded: 2 } satisfies Record<SessionStatus, number>;
+/** The session a solve counts in: its set's session, else the one it was done in. */
+export function sessionOfSolve(solve: Pick<Solve, "sessionId">, sessions: readonly TimerSession[]): TimerSession | undefined {
+  const own = sessions.find((s) => s.id === solve.sessionId);
+  return own && isSet(own) ? sessions.find((s) => s.id === own.parentId) : own;
+}
+
+/** An event's named sessions, newest first. */
+export function namedSessions(main: TimerSession, sessions: readonly TimerSession[]): TimerSession[] {
   return sessions
-    .filter((session) => session.parentId === main.id && session.deletedAt === null)
-    .toSorted((a, b) => rank[a.status] - rank[b.status] || b.createdAt - a.createdAt);
+    .filter((session) => session.parentId === main.id && isNamedSession(session) && session.deletedAt === null)
+    .toSorted((a, b) => b.createdAt - a.createdAt);
 }
 
 /** A session's solves (`view`) as worked out from `solves`, kept to update when solves are added. */

@@ -2,7 +2,7 @@
   "name": "@bengottschalk/timer",
   "version": "0.1.0",
   "private": true,
-  "description": "timer.bengottschalk.com: a speedcubing timer with every WCA event, sessions with branches and Solve of the Day.",
+  "description": "timer.bengottschalk.com: a speedcubing timer with every WCA event, sessions and sets and Solve of the Day.",
   "scripts": {
     "predev": "node scripts/bundle-cubing.mjs",
     "dev": "next dev --port 3004",

@@ -26,7 +26,7 @@ interface Props {
   sotdEnabled: boolean;
   /** The details "Copy for Claude" needs, worked out from the session. */
   sotdDetails: (solve: Solve) => SotdDetails;
-  /** Read-only when the solve's branch was merged or discarded, or it came from a competition. */
+  /** Read-only when the solve's session isn't on this device (competition attempts always are). */
   readOnly: boolean;
   /** Scramble picture colors for an event (the solve's own event's colors). */
   colorsFor: (eventId: string) => ColorScheme;

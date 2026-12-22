@@ -4,7 +4,7 @@
 // saves, DNFs, +2s, deletes and penalty changes and compare after every step.
 
 import { describe, expect, it } from "vitest";
-import { createBranch, createMainSession, mergeBranch, sessionSolves, updateSessionSolves, type SessionView, type TimerSession } from "./sessions";
+import { countInMain, createMainSession, createNamedSession, createSet, endSet, sessionSolves, updateSessionSolves, type SessionView, type TimerSession } from "./sessions";
 import { solveValue, type Penalty, type Solve } from "./solve";
 import { DEFAULT_AVERAGES, isNewBest, rollingAverages, sessionStats, updateRolling, updateStats, type AverageSpec, type RollingState, type StatsState } from "./stats";
 
@@ -131,7 +131,8 @@ describe("updateSessionSolves", () => {
     it(`matches sessionSolves over random saves, deletes and edits (seed ${seed})`, () => {
       const next = random(seed);
       const main = createMainSession("333", 0);
-      let branch = createBranch(main, { id: "b1", name: "ao12", goal: 12, now: 0 });
+      // A temporary session from before sets, which joins Main partway (the view has to be worked out again).
+      let branch: TimerSession = { ...createSet(main, { id: "b1", name: "ao12", goal: 12, now: 0 }), status: "active" };
       let sessions: TimerSession[] = [main, branch];
       let solves: Solve[] = [];
       let clock = 1000;
@@ -151,7 +152,10 @@ describe("updateSessionSolves", () => {
           const at = Math.floor(next() * solves.length);
           solves = solves.with(at, { ...solves[at], penalty: randomPenalty(next), updatedAt: clock });
         } else if (branch.status === "active") {
-          branch = mergeBranch(branch, clock);
+          branch = countInMain(branch, clock, { running: true });
+          sessions = [main, branch];
+        } else if (branch.mergedAt === null) {
+          branch = endSet(branch, clock);
           sessions = [main, branch];
         }
         for (const [name, session] of [["main", main], ["branch", branch]] as const) {
@@ -165,7 +169,7 @@ describe("updateSessionSolves", () => {
 
   it("keeps the same view when the new solve isn't in it", () => {
     const main = createMainSession("333", 0);
-    const branch = createBranch(main, { id: "b1", name: "", goal: null, now: 0 });
+    const branch = createNamedSession(main, { id: "b1", name: "", now: 0 });
     const sessions = [main, branch];
     const solves = [makeSolve(1, main.id, 1, 8000, "none")];
     const view = updateSessionSolves(null, main, sessions, solves);

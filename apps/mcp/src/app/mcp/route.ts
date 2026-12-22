@@ -171,7 +171,8 @@ const handler = createMcpHandler(
         description:
           "The signed-in person's own stats for one event from their speedcubing timer over a date range (default: the last 90 days): " +
           "solve count, DNFs, +2s, best, worst and mean, and the best and current mo3, ao5, ao12, ao50, ao100 and ao1000 (the WCA way: best and worst 5% dropped), " +
-          "then the same for each day (with ao5 and ao12) and for each session. Results are shown as the timer shows them; `values` has the best and mean as numbers. " +
+          "then the same for each day (with ao5 and ao12) and for each session. Overall and daily stats cover the Main session; sessions kept apart from it, like slow solving, " +
+          "only count in their own. A set (kind \"set\") is a run of solves, like an ao100, that also counts in its session. Results are shown as the timer shows them; `values` has the best and mean as numbers. " +
           "Home solves by default. Use it to spot trends and progress; use get_my_solves for solve-by-solve analysis. Needs sign-in.",
         inputSchema: z.object({
           event: EVENT.describe("The WCA event id: 333, 222, 444, 333oh, 333bf, sq1, and so on."),

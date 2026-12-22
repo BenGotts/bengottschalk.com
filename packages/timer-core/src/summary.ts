@@ -1,4 +1,4 @@
-// A session's summary, for the end of a temporary session (or any session):
+// A session's summary, for the end of a set (or any session):
 // counts, mean and spread, best and worst singles and averages, the
 // session's own full average, and how the times are spread out.
 //

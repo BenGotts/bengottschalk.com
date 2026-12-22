@@ -6,7 +6,7 @@
 import { rawTimeKnown, solveValue, type Solve } from "./solve";
 import { formatAverage, formatTime, type Precision } from "./time";
 import { timerEvent } from "./events";
-import { isMainSession, sessionSolves, type TimerSession } from "./sessions";
+import { isMainSession, sessionOfSolve, sessionSolves, type TimerSession } from "./sessions";
 import { isNewBest, rollingAverages } from "./stats";
 import { formatRoundAverage, ordinal, roundName } from "./competition";
 import { localDate } from "./zone";
@@ -69,13 +69,13 @@ export interface SotdDetails {
 
 /**
  * A solve's Solve of the Day details, from its event's sessions and solves:
- * the stats are those of the session it shows in (a merged branch's solves
- * show in Main) up to and including the solve.
+ * the stats are those of the session it counts in (for a solve in a set, the
+ * set's session) up to and including the solve. Only a solve in Main can be a
+ * personal best: other sessions' bests are their own.
  */
 export function sotdDetails(solve: Solve, sessions: readonly TimerSession[], solves: readonly Solve[]): SotdDetails {
   const session = sessions.find((s) => s.id === solve.sessionId);
-  const main = sessions.find((s) => s.eventId === solve.eventId && isMainSession(s));
-  const viewOf = session && session.status === "merged" && main ? main : session;
+  const viewOf = sessionOfSolve(solve, sessions);
   const list = viewOf ? sessionSolves(viewOf, sessions, solves) : [solve];
   const index = Math.max(0, list.findIndex((s) => s.id === solve.id));
   const upTo = list.slice(0, index + 1).map(solveValue);
@@ -83,7 +83,7 @@ export function sotdDetails(solve: Solve, sessions: readonly TimerSession[], sol
     solve,
     ao5: rollingAverages(upTo, { kind: "average", size: 5 }).at(-1) ?? null,
     ao12: rollingAverages(upTo, { kind: "average", size: 12 }).at(-1) ?? null,
-    wasPersonalBest: isNewBest(upTo),
+    wasPersonalBest: (!viewOf || isMainSession(viewOf)) && isNewBest(upTo),
     sessionName: `${timerEvent(solve.eventId).name} · ${session && !isMainSession(session) ? session.name : "Main"}`,
   };
 }

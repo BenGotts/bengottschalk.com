@@ -12,7 +12,7 @@ const dmMono = DM_Mono({ subsets: ["latin"], weight: ["400", "500"], variable: "
 export const metadata: Metadata = {
   metadataBase: new URL(TIMER_URL),
   title: TIMER_NAME,
-  description: "A speedcubing timer with every WCA event, official scrambles, temporary sessions and your WCA competition results.",
+  description: "A speedcubing timer with every WCA event, official scrambles, sets like an ao100 and your WCA competition results.",
   appleWebApp: { capable: true, title: "Timer", statusBarStyle: "black-translucent" },
 };
 

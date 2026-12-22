@@ -7,7 +7,7 @@ A monorepo (npm workspaces + [Turborepo](https://turborepo.com)) with four apps,
 | `apps/www` | [bengottschalk.com](https://www.bengottschalk.com) | The personal website |
 | `apps/links` | [links.bengottschalk.com](https://links.bengottschalk.com) | Link in bio for social media profiles |
 | `apps/mcp` | [mcp.bengottschalk.com](https://mcp.bengottschalk.com) | MCP server (endpoint `/mcp`) for asking AI assistants about Ben |
-| `apps/timer` | [timer.bengottschalk.com](https://timer.bengottschalk.com) | Speedcubing timer: every WCA event, sessions with branches, Solve of the Day |
+| `apps/timer` | [timer.bengottschalk.com](https://timer.bengottschalk.com) | Speedcubing timer: every WCA event, sessions and sets, Solve of the Day |
 
 and shared packages:
 
@@ -17,7 +17,7 @@ and shared packages:
 | `packages/cube` | The self-solving cube (`TwistyCube`) and Square-1 (`SquareOne`, on the links page), their turn models, and the solves they play |
 | `packages/theme` | The "Midnight Cube" DaisyUI themes and Tailwind tokens (`theme.css`), and theme names |
 | `packages/wca` | WCA event names and result formatting |
-| `packages/timer-core` | The timer's logic with no UI: times, averages, events, sessions and branches, Solve of the Day, csTimer import |
+| `packages/timer-core` | The timer's logic with no UI: times, averages, events, sessions and sets, Solve of the Day, csTimer import |
 
 Packages ship TypeScript source; each app lists them in `transpilePackages` in its `next.config.ts`.
 
@@ -114,9 +114,12 @@ so it works offline. Signing in with a WCA account syncs solves across devices (
   they're shown to the hundredth by default (thousandths in Settings), singles cut off and averages rounded, like the WCA.
 - **Events:** every current WCA event. FMC has an hour's countdown and checks the solution solves the scramble;
   Multi-Blind makes a scramble per cube and asks how many were solved.
-- **Sessions:** each event has a Main session. A branch (e.g. an ao100 attempt with a goal) holds its own solves until
-  it's merged into Main (its solves join in the order they were done, and it stays as a read-only record) or discarded.
-  A solve never moves sessions; Main's view includes merged branches (`packages/timer-core/src/sessions.ts`).
+- **Sessions and sets:** each event has a Main session, whose solves set the person's overall PBs. A named session
+  ("Slow solving") is kept apart from Main, with PBs of its own. Inside either, a set (an ao100, or with no limit) shows
+  only its own solves while it's under way, though each counts in its session from the start. Set history compares sets
+  of the same size. A solve keeps the session or set it was done in forever; a session's view includes its sets'
+  (`packages/timer-core/src/sessions.ts`, `sets.ts`). Merged and discarded "temporary sessions" from before sets read
+  as finished sets and named sessions.
 - **Competition attempts:** for people signed in with WCA (using their WCA ID), every
   official attempt joins its event's Main session as a read-only solve with a trophy, counted in stats and averages
   (filter: All / Home / Competition). Results come straight from the WCA API in the browser (it allows any origin),

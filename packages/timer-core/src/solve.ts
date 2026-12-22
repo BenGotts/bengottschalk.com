@@ -110,7 +110,7 @@ export interface Solve {
   /** A UUIDv7, made on the device, so solves sync without clashing. */
   id: string;
   eventId: string;
-  /** The session the solve was done in: a main session or a branch. It never changes, even after a merge. */
+  /** The session or set the solve was done in. It never changes. */
   sessionId: string;
   /** The time in whole milliseconds, without the penalty. For FMC, the time spent (if timed). */
   timeMs: number;

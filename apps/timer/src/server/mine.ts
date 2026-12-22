@@ -13,7 +13,7 @@ import { requireMcpAuth } from "@better-auth/mcp";
 import { z } from "zod";
 import { SOLVES_SCOPE, type Auth } from "@/lib/auth";
 import { timerEvent } from "@bengottschalk/timer-core/events";
-import { isMainSession, sessionSolves, type TimerSession } from "@bengottschalk/timer-core/sessions";
+import { createMainSession, sessionKind, sessionSolves, type TimerSession } from "@bengottschalk/timer-core/sessions";
 import { solveValue, timingOf, type Solve } from "@bengottschalk/timer-core/solve";
 import { sotdResult } from "@bengottschalk/timer-core/sotd";
 import { sessionStats, type AverageSpec } from "@bengottschalk/timer-core/stats";
@@ -96,8 +96,9 @@ async function eventSolves(db: TimerDb, me: Me, eventId: string, { from, to, sou
   return rows.map(({ userId: _userId, seq: _seq, ...s }) => s);
 }
 
+/** Every session and set of an event, deleted ones too: a deleted set's solves still count in its session. */
 async function eventSessions(db: TimerDb, me: Me, eventId: string): Promise<TimerSession[]> {
-  const rows = await db.select().from(timerSession).where(and(eq(timerSession.userId, me.id), eq(timerSession.eventId, eventId), isNull(timerSession.deletedAt)));
+  const rows = await db.select().from(timerSession).where(and(eq(timerSession.userId, me.id), eq(timerSession.eventId, eventId)));
   return rows.map(({ userId: _userId, seq: _seq, ...s }) => s);
 }
 
@@ -105,7 +106,7 @@ async function eventSessions(db: TimerDb, me: Me, eventId: string): Promise<Time
 // me: who's signed in, and what they've solved
 
 export async function overview(db: TimerDb, me: Me) {
-  const [events, sessions, sotds] = await Promise.all([
+  const [events, allSessions, sotds] = await Promise.all([
     db.select({
       eventId: solve.eventId,
       source: solve.source,
@@ -113,14 +114,18 @@ export async function overview(db: TimerDb, me: Me) {
       first: min(solve.startedAt),
       last: max(solve.startedAt),
     }).from(solve).where(and(eq(solve.userId, me.id), isNull(solve.deletedAt))).groupBy(solve.eventId, solve.source),
-    db.select().from(timerSession).where(and(eq(timerSession.userId, me.id), isNull(timerSession.deletedAt))).orderBy(asc(timerSession.createdAt)),
+    db.select().from(timerSession).where(eq(timerSession.userId, me.id)).orderBy(asc(timerSession.createdAt)),
     db.select({ eventId: sotdMark.eventId, count: count(), latest: max(sotdMark.date) }).from(sotdMark)
       .where(and(eq(sotdMark.userId, me.id), isNull(sotdMark.deletedAt))).groupBy(sotdMark.eventId),
   ]);
   const sessionCounts = await db.select({ sessionId: solve.sessionId, solves: count() }).from(solve)
     .where(and(eq(solve.userId, me.id), isNull(solve.deletedAt), eq(solve.source, "home"))).groupBy(solve.sessionId);
-  const solvesIn = new Map(sessionCounts.map((row) => [row.sessionId, row.solves]));
+  const ownSolves = new Map(sessionCounts.map((row) => [row.sessionId, row.solves]));
+  // A session's solves include its sets' (deleted sets' too).
+  const solvesIn = (s: TimerSession) => [s, ...allSessions.filter((other) => other.parentId === s.id && sessionKind(other) === "set")]
+    .reduce((sum, { id }) => sum + (ownSolves.get(id) ?? 0), 0);
 
+  const sessions = allSessions.filter((s) => s.deletedAt === null);
   const day = (ms: number | null) => (ms === null ? null : localDate(ms, me.timeZone));
   const eventIds = [...new Set([...events.map((e) => e.eventId), ...sessions.map((s) => s.eventId)])];
   return {
@@ -146,10 +151,11 @@ export async function overview(db: TimerDb, me: Me) {
         latestSolveOfTheDay: sotd?.latest ?? null,
         sessions: sessions.filter((s) => s.eventId === eventId).map((s) => ({
           name: s.name,
-          main: isMainSession(s),
-          status: s.status,
+          kind: sessionKind(s),
+          // A set's solves are also in its session's count.
+          in: sessionKind(s) === "set" ? allSessions.find((other) => other.id === s.parentId)?.name ?? null : null,
           goal: s.goal,
-          solves: solvesIn.get(s.id) ?? 0,
+          solves: solvesIn(s),
           created: day(s.createdAt),
         })),
       };
@@ -166,7 +172,7 @@ export const SOLVE_COLUMNS = [
 
 export async function solveTable(db: TimerDb, me: Me, query: z.infer<typeof SolvesQuery>) {
   const [all, sessions] = await Promise.all([eventSolves(db, me, query.event, query), eventSessions(db, me, query.event)]);
-  const names = new Map(sessions.map((s) => [s.id, s.name]));
+  const names = new Map(sessions.filter((s) => s.deletedAt === null || sessionKind(s) === "set").map((s) => [s.id, s.name]));
   const solves = all.slice(-query.limit);
   const columns = SOLVE_COLUMNS.filter((c) => c !== "scramble" || query.scrambles);
   const rows = solves.map((s) => {
@@ -233,12 +239,16 @@ export async function eventStats(db: TimerDb, me: Me, query: z.infer<typeof Stat
   const [solves, sessions] = await Promise.all([eventSolves(db, me, query.event, { from, to, source: query.source }), eventSessions(db, me, query.event)]);
   const { kind } = timerEvent(query.event);
 
+  // Overall and daily stats are Main's (its sets included): other sessions, like slow solving, only count in their own.
+  const inMain = sessionSolves(createMainSession(query.event, 0), sessions, solves);
+
   const byDay = new Map<string, Solve[]>();
-  for (const s of solves) {
+  for (const s of inMain) {
     const day = localDate(s.startedAt, me.timeZone);
     byDay.set(day, [...(byDay.get(day) ?? []), s]);
   }
   const bySession = sessions
+    .filter((session) => session.deletedAt === null)
     .map((session) => ({ session, solves: sessionSolves(session, sessions, solves) }))
     .filter(({ solves: list }) => list.length > 0);
 
@@ -251,12 +261,11 @@ export async function eventStats(db: TimerDb, me: Me, query: z.infer<typeof Stat
     timeZone: me.timeZone,
     unit: kind === "fewest-moves" ? "moves" : "seconds",
     // Multi-Blind is judged on points, not averages: its results are in get_my_solves.
-    overall: kind === "multi-blind" ? null : summary(query.event, solves),
+    overall: kind === "multi-blind" ? null : summary(query.event, inMain),
     days: kind === "multi-blind" ? [] : [...byDay].map(([day, list]) => ({ date: day, ...summary(query.event, list, DAY_AVERAGES) })),
     sessions: kind === "multi-blind" ? [] : bySession.map(({ session, solves: list }) => ({
       name: session.name,
-      main: isMainSession(session),
-      status: session.status,
+      kind: sessionKind(session),
       ...summary(query.event, list, DAY_AVERAGES),
     })),
   };

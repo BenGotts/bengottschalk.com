@@ -68,7 +68,7 @@ describe("/api/mcp views", () => {
     expect(data.events).toHaveLength(1);
     expect(data.events[0]).toMatchObject({ eventId: "333", homeSolves: 9, firstSolve: "2026-12-09", lastSolve: "2026-12-10", solvesOfTheDay: 1 });
     expect(data.events[0].sessions).toEqual([
-      expect.objectContaining({ name: "Main", solves: 7 }),
+      expect.objectContaining({ name: "Main", solves: 9 }),
       expect.objectContaining({ name: "ao5 grind", solves: 2 }),
     ]);
   });
@@ -105,6 +105,28 @@ describe("/api/mcp views", () => {
     expect(data.days.map((d) => [d.date, d.solves])).toEqual([["2026-12-09", 7], ["2026-12-10", 2]]);
     expect(data.days[0].averages.ao5.best).toBe("11.00");
     expect(data.sessions.map((s) => [s.name, s.solves])).toEqual([["Main", 9], ["ao5 grind", 2]]);
+  });
+
+  it("stats: only Main's solves are overall, and sets count in their session", async () => {
+    const session = (id: string, changes: Partial<typeof timerSession.$inferInsert>) => ({ userId: "sets", id, eventId: "333", parentId: "main-333", name: id, goal: null, status: "merged" as const, createdAt: T, updatedAt: T, mergedAt: null, deletedAt: null, ...changes });
+    await db.insert(user).values({ id: "sets", name: "Sets", email: "sets@example.com", timeZone: "America/New_York" });
+    await db.insert(timerSession).values([
+      session("main-333", { name: "Main", parentId: null, status: "active" }),
+      session("running", {}),
+      session("removed", { mergedAt: T, deletedAt: T }),
+      session("Roux", { status: "discarded" }),
+      session("roux-set", { parentId: "Roux", mergedAt: T }),
+    ]);
+    await db.insert(solveTable).values([["main-333", 10_000], ["running", 9000], ["removed", 8000], ["Roux", 7000], ["roux-set", 6000]].map(([id, timeMs], i) => (
+      { ...solve(`sets-${i}`, T + i * 60_000, { sessionId: String(id), timeMs: Number(timeMs) }), userId: "sets" }
+    )));
+    const { data } = await get<{ overall: { solves: number; best: string }; days: { solves: number }[]; sessions: { name: string; kind: string; solves: number }[] }>("stats?event=333", "sets");
+    expect(data.overall).toMatchObject({ solves: 3, best: "8.00" });
+    expect(data.days.map((d) => d.solves)).toEqual([3]);
+    expect(new Map(data.sessions.map((s) => [s.name, [s.kind, s.solves]]))).toEqual(new Map([["Main", ["main", 3]], ["running", ["set", 1]], ["Roux", ["session", 2]], ["roux-set", ["set", 1]]]));
+
+    const me = await get<{ events: { sessions: { name: string; in: string | null; solves: number }[] }[] }>("me", "sets");
+    expect(new Map(me.data.events[0].sessions.map((s) => [s.name, [s.in, s.solves]]))).toEqual(new Map([["Main", [null, 3]], ["running", ["Main", 1]], ["Roux", [null, 2]], ["roux-set", ["Roux", 1]]]));
   });
 
   it("sotd: the person's own Solves of the Day", async () => {

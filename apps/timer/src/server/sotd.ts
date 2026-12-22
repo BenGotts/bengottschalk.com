@@ -120,11 +120,12 @@ export async function solvesOfTheDay(db: TimerDb, me: { id: string; timeZone: st
     gte(sotdMark.date, from), lte(sotdMark.date, to),
   ));
   const entries: SotdEntry[] = [];
-  // Each event's solves and sessions are read once, however many days it has a Solve of the Day.
+  // Each event's solves and sessions are read once, however many days it has a Solve of the Day. Deleted sets are
+  // read too: their solves still count in their session.
   for (const eventId of new Set(marks.map((mark) => mark.eventId))) {
     const [rows, sessions] = await Promise.all([
       db.select().from(solve).where(and(eq(solve.userId, me.id), eq(solve.eventId, eventId), isNull(solve.deletedAt))),
-      db.select().from(timerSession).where(and(eq(timerSession.userId, me.id), eq(timerSession.eventId, eventId), isNull(timerSession.deletedAt))),
+      db.select().from(timerSession).where(and(eq(timerSession.userId, me.id), eq(timerSession.eventId, eventId))),
     ]);
     const eventSolves = rows.map(({ userId: _userId, seq: _seq, ...s }) => s);
     const eventSessions = sessions.map(({ userId: _userId, seq: _seq, ...s }) => s);

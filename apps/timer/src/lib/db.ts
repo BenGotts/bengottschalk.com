@@ -9,7 +9,7 @@
 
 import { Dexie, type EntityTable, type Table, type Transaction } from "dexie";
 import type { Solve, TimingMethod } from "@bengottschalk/timer-core/solve";
-import { createMainSession, deleteBranch, deletingKeepsSolves, mainSessionId, type TimerSession } from "@bengottschalk/timer-core/sessions";
+import { countInMain, createMainSession, deleteSession, mainSessionId, type TimerSession } from "@bengottschalk/timer-core/sessions";
 import { withMarkEvents, type DatedSotdMark, type SotdMark } from "@bengottschalk/timer-core/sotd";
 import { uuidv7 } from "@bengottschalk/timer-core/id";
 
@@ -178,21 +178,55 @@ export async function saveSession(session: TimerSession): Promise<void> {
   await db.sessions.put({ ...session, updatedAt: Date.now() });
 }
 
-/**
- * Deletes a branch. A merged branch's solves stay in Main; an active or
- * discarded branch's solves are deleted with it, along with their Solve of
- * the Day marks (see deleteBranch in timer-core's sessions).
- */
-export async function removeBranch(branch: TimerSession): Promise<void> {
+/** Marks solves deleted, with their Solve of the Day marks. Runs inside the caller's transaction. */
+async function deleteSolvesIn(sessionIds: string[], now: number): Promise<{ solveIds: string[]; marks: [string, string][] }> {
+  const solves = await db.solves.where("sessionId").anyOf(sessionIds).filter((s) => s.deletedAt === null).toArray();
+  const solveIds = solves.map((s) => s.id);
+  await db.solves.where("id").anyOf(solveIds).modify({ deletedAt: now, updatedAt: now });
+  const found = await db.sotdMarks.where("solveId").anyOf(solveIds).filter((m) => m.deletedAt === null).toArray();
+  const marks = found.map((mark): [string, string] => [mark.eventId, mark.date]);
+  for (const key of marks) await db.sotdMarks.update(key, { deletedAt: now, updatedAt: now });
+  return { solveIds, marks };
+}
+
+/** Deletes a named session: its solves and its sets go with it. */
+export async function removeSession(session: TimerSession): Promise<void> {
   const now = Date.now();
   await db.transaction("rw", db.sessions, db.solves, db.sotdMarks, async () => {
-    await db.sessions.put(deleteBranch(branch, now));
-    if (deletingKeepsSolves(branch)) return;
-    const solves = await db.solves.where("sessionId").equals(branch.id).filter((s) => s.deletedAt === null).toArray();
-    const ids = solves.map((s) => s.id);
-    await db.solves.where("id").anyOf(ids).modify({ deletedAt: now, updatedAt: now });
-    const marks = await db.sotdMarks.where("solveId").anyOf(ids).filter((m) => m.deletedAt === null).toArray();
-    for (const mark of marks) await db.sotdMarks.update([mark.eventId, mark.date], { deletedAt: now, updatedAt: now });
+    const sets = await db.sessions.where("parentId").equals(session.id).toArray();
+    await deleteSolvesIn([session.id, ...sets.map((s) => s.id)], now);
+    for (const record of [session, ...sets.filter((s) => s.deletedAt === null)]) await db.sessions.put(deleteSession(record, now));
+  });
+}
+
+/** Deletes only a set's record, so it leaves set history. Its solves stay in its session. */
+export async function forgetSet(set: TimerSession): Promise<void> {
+  await db.sessions.put(deleteSession(set, Date.now()));
+}
+
+/** Throws out a set: deletes it and its solves. Returns how many solves went, and how to put it all back as it was. */
+export async function throwOutSet(set: TimerSession): Promise<{ solves: number; undo: () => Promise<void> }> {
+  const now = Date.now();
+  const { solveIds, marks } = await db.transaction("rw", db.sessions, db.solves, db.sotdMarks, async () => {
+    await db.sessions.put(deleteSession(set, now));
+    return deleteSolvesIn([set.id], now);
+  });
+  const undo = () => db.transaction("rw", db.sessions, db.solves, db.sotdMarks, async () => {
+    const restored = { deletedAt: null, updatedAt: Date.now() };
+    await db.sessions.update(set.id, restored);
+    await db.solves.where("id").anyOf(solveIds).modify(restored);
+    // A day given another Solve of the Day meanwhile keeps the new one.
+    for (const key of marks) if ((await db.sotdMarks.get(key))?.deletedAt === now) await db.sotdMarks.update(key, restored);
+  });
+  return { solves: solveIds.length, undo };
+}
+
+/** An old temporary session joins Main as a set (see countInMain), and any sets done inside it become Main's. */
+export async function countTemporaryInMain(session: TimerSession, options: { running: boolean }): Promise<void> {
+  const now = Date.now();
+  await db.transaction("rw", db.sessions, async () => {
+    await db.sessions.where("parentId").equals(session.id).modify({ parentId: session.parentId, updatedAt: now });
+    await db.sessions.put(countInMain(session, now, options));
   });
 }
 
